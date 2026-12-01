@@ -14,7 +14,8 @@ unsafe extern "C" {}
 use objc2_metal::{
     MTLBlitCommandEncoder, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus,
     MTLCommandEncoder, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice,
-    MTLPixelFormat, MTLResourceOptions, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLOrigin, MTLPixelFormat, MTLResourceOptions, MTLSize, MTLStorageMode, MTLTexture,
+    MTLTextureDescriptor, MTLTextureUsage,
 };
 
 /// A retained CPU-visible Metal buffer.
@@ -159,6 +160,7 @@ impl MetalBackend {
                 false,
             )
         };
+        descriptor.setStorageMode(MTLStorageMode::Private);
         descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
         let raw = self
             .device
@@ -228,6 +230,134 @@ impl MetalBackend {
         Ok(())
     }
 
+    /// Upload tightly packed RGBA8 pixels into a render target.
+    ///
+    /// Metal's texture/buffer blit path uses a 256-byte row alignment. This
+    /// method repacks rows into a temporary shared staging buffer before the
+    /// GPU copy, keeping callers independent of that backend-specific pitch.
+    pub fn upload_rgba8_texture(&self, texture: &MetalTexture, pixels: &[u8]) -> Result<()> {
+        let tight_row_bytes = texture
+            .width
+            .checked_mul(4)
+            .ok_or_else(|| anyhow!("RGBA8 texture row size overflow"))?;
+        let expected_len = tight_row_bytes
+            .checked_mul(texture.height)
+            .ok_or_else(|| anyhow!("RGBA8 texture size overflow"))?;
+        if pixels.len() != expected_len {
+            bail!(
+                "RGBA8 upload has {} bytes; expected {expected_len}",
+                pixels.len()
+            );
+        }
+
+        let row_bytes = aligned_texture_row_bytes(texture.width)?;
+        let staging_len = row_bytes
+            .checked_mul(texture.height)
+            .ok_or_else(|| anyhow!("RGBA8 staging buffer size overflow"))?;
+        let mut staging = self.create_shared_buffer(staging_len)?;
+        let mut padded = vec![0; staging_len];
+        for y in 0..texture.height {
+            let src = y * tight_row_bytes;
+            let dst = y * row_bytes;
+            padded[dst..dst + tight_row_bytes]
+                .copy_from_slice(&pixels[src..src + tight_row_bytes]);
+        }
+        staging.write(0, &padded)?;
+
+        let command_buffer = self
+            .queue
+            .commandBuffer()
+            .context("Metal could not allocate a texture-upload command buffer")?;
+        let encoder = command_buffer
+            .blitCommandEncoder()
+            .context("Metal could not create a texture-upload blit encoder")?;
+        // SAFETY: staging is large enough for the padded rows, texture
+        // dimensions were validated at allocation, and both resources remain
+        // retained until the synchronous command buffer completes.
+        unsafe {
+            encoder.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                &staging.raw,
+                0,
+                row_bytes,
+                staging_len,
+                MTLSize {
+                    width: texture.width,
+                    height: texture.height,
+                    depth: 1,
+                },
+                &texture.raw,
+                0,
+                0,
+                MTLOrigin { x: 0, y: 0, z: 0 },
+            );
+        }
+        encoder.endEncoding();
+        command_buffer.commit();
+        command_buffer.waitUntilCompleted();
+        ensure_command_buffer_completed(&command_buffer, "RGBA8 texture upload")
+    }
+
+    /// Read a render target into tightly packed RGBA8 pixels.
+    ///
+    /// A temporary shared staging buffer receives a GPU blit. Padding required
+    /// by Metal is stripped before returning the image to the caller.
+    pub fn read_rgba8_texture(&self, texture: &MetalTexture) -> Result<Vec<u8>> {
+        let tight_row_bytes = texture
+            .width
+            .checked_mul(4)
+            .ok_or_else(|| anyhow!("RGBA8 texture row size overflow"))?;
+        let output_len = tight_row_bytes
+            .checked_mul(texture.height)
+            .ok_or_else(|| anyhow!("RGBA8 texture size overflow"))?;
+        let row_bytes = aligned_texture_row_bytes(texture.width)?;
+        let staging_len = row_bytes
+            .checked_mul(texture.height)
+            .ok_or_else(|| anyhow!("RGBA8 staging buffer size overflow"))?;
+        let staging = self.create_shared_buffer(staging_len)?;
+
+        let command_buffer = self
+            .queue
+            .commandBuffer()
+            .context("Metal could not allocate a texture-readback command buffer")?;
+        let encoder = command_buffer
+            .blitCommandEncoder()
+            .context("Metal could not create a texture-readback blit encoder")?;
+        // SAFETY: the requested source region matches the retained texture,
+        // the destination buffer covers all aligned rows, and both resources
+        // stay alive until the synchronous command buffer completes.
+        unsafe {
+            encoder.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
+                &texture.raw,
+                0,
+                0,
+                MTLOrigin { x: 0, y: 0, z: 0 },
+                MTLSize {
+                    width: texture.width,
+                    height: texture.height,
+                    depth: 1,
+                },
+                &staging.raw,
+                0,
+                row_bytes,
+                staging_len,
+            );
+        }
+        encoder.endEncoding();
+        command_buffer.commit();
+        command_buffer.waitUntilCompleted();
+        ensure_command_buffer_completed(&command_buffer, "RGBA8 texture readback")?;
+
+        let padded = staging.read(0, staging_len)?;
+        let mut output = vec![0; output_len];
+        for y in 0..texture.height {
+            let src = y * row_bytes;
+            let dst = y * tight_row_bytes;
+            output[dst..dst + tight_row_bytes]
+                .copy_from_slice(&padded[src..src + tight_row_bytes]);
+        }
+        Ok(output)
+    }
+
     /// Submit an empty command buffer and wait for its completion.
     ///
     /// This is a hardware smoke test, not a rendering test. It deliberately
@@ -254,6 +384,32 @@ impl MetalBackend {
         }
         Ok(())
     }
+}
+
+/// Align an RGBA8 texture row to Metal's 256-byte blit row-pitch requirement.
+fn aligned_texture_row_bytes(width: usize) -> Result<usize> {
+    let row_bytes = width
+        .checked_mul(4)
+        .ok_or_else(|| anyhow!("RGBA8 texture row size overflow"))?;
+    row_bytes
+        .checked_add(255)
+        .map(|value| value & !255)
+        .ok_or_else(|| anyhow!("RGBA8 aligned row size overflow"))
+}
+
+fn ensure_command_buffer_completed(
+    command_buffer: &objc2::runtime::ProtocolObject<dyn MTLCommandBuffer>,
+    operation: &str,
+) -> Result<()> {
+    let status = command_buffer.status();
+    if status != MTLCommandBufferStatus::Completed {
+        let detail = command_buffer
+            .error()
+            .map(|error| format!("{error:?}"))
+            .unwrap_or_else(|| "Metal supplied no NSError detail".to_owned());
+        bail!("{operation} finished with status {status:?}: {detail}");
+    }
+    Ok(())
 }
 
 /// Construct a backend, submit one command buffer, and wait for completion.
@@ -305,6 +461,27 @@ mod tests {
     }
 
     #[test]
+    fn texture_upload_and_readback_preserve_rgba8_pixels() {
+        let backend = MetalBackend::new().expect("a Metal device should be available");
+        let texture = backend
+            .create_rgba8_render_target(17, 9)
+            .expect("Metal should allocate a non-aligned RGBA8 texture");
+        let expected: Vec<u8> = (0usize..17 * 9 * 4)
+            .map(|index| (index.wrapping_mul(37) & 0xff) as u8)
+            .collect();
+
+        backend
+            .upload_rgba8_texture(&texture, &expected)
+            .expect("Metal should upload RGBA8 pixels");
+        let actual = backend
+            .read_rgba8_texture(&texture)
+            .expect("Metal should read back RGBA8 pixels");
+
+        assert_eq!(actual, expected);
+        assert!(backend.upload_rgba8_texture(&texture, &[0; 4]).is_err());
+    }
+
+    #[test]
     fn blit_encoder_copies_a_checked_shared_buffer_range() {
         let backend = MetalBackend::new().expect("a Metal device should be available");
         let mut source = backend
@@ -330,3 +507,5 @@ mod tests {
         assert!(backend.copy_buffer_range(&source, 63, &destination, 0, 2).is_err());
     }
 }
+
+[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
