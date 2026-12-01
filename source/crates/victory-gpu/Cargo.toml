@@ -47,4 +47,4 @@ windows = { workspace = true, features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.2"
-objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLDevice", "MTLCommandQueue", "MTLCommandBuffer"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLDevice", "MTLAllocation", "MTLBuffer", "MTLResource", "MTLCommandQueue", "MTLCommandBuffer"] }
