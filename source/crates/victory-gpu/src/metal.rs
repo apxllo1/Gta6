@@ -51,7 +51,7 @@ impl MetalBuffer {
     }
 
     /// Copy bytes into CPU-visible shared storage.
-    pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<()> {
+    pub fn write(&mut self, offset: usize, bytes: &[u8]) -> Result<()> {
         self.checked_range(offset, bytes.len())?;
         if bytes.is_empty() {
             return Ok(());
@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn shared_buffer_round_trips_cpu_visible_bytes() {
         let backend = MetalBackend::new().expect("a Metal device should be available");
-        let buffer = backend
+        let mut buffer = backend
             .create_shared_buffer(32)
             .expect("Metal should allocate a small shared buffer");
         let expected = [0x47, 0x54, 0x41, 0x36, 0x2d, 0x6d, 0x65, 0x74, 0x61, 0x6c];
