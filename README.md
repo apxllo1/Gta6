@@ -45,9 +45,9 @@ on one M4 Pro, while the x86-64 host runs under Rosetta 2; its FEX-based ARM64
 path is reported to reach WinMain only. This is useful prior art, not a working
 drop-in for ViceRecomp. See the [Mandy-MacOS integration notes](source/docs/mandy-macos-integration.md)
 for the measured claims, architecture mapping, licence notes and integration gates.
-The submodule is not built by our workspace or CI and contains no game payload. We have begun a native Rust integration with `victory-shader::msl_catalog`, which reads the upstream SPIR-V-to-MSL shader manifest format; it is metadata support only, not a GFX10 translator or Metal pipeline loader.
+The submodule is not built by our workspace or CI and contains no game payload. Its shader tooling includes a separate RDNA2-to-SPIR-V translator and a SPIR-V-to-MSL/metallib recipe; the translator currently consumes the upstream project's disassembly/work-directory format, so it is not yet wired to our Rust `NativeProgram` API. We have begun a native Rust integration with `victory-shader::msl_catalog`, which reads the upstream shader manifest format; it is metadata support only, not a translator or Metal pipeline loader.
 
-We also pin [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) at `third_party/mandy` as a reference for Xbox GFX10 shader decoding, IR and translation semantics. Its current shader crate emits DXIL for D3D12, not SPIR-V/MSL, so it is not a drop-in Metal compiler. The detailed notes distinguish that translator from Mandy-MacOS's separate SPIR-V-to-MSL toolchain and explain the missing bridge.
+We also pin [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) at `third_party/mandy` as a reference for Xbox GFX10 shader decoding, IR and translation semantics. Its current shader crate emits DXIL for D3D12, not SPIR-V/MSL, so it is not a drop-in Metal compiler. The detailed notes distinguish the D3D12 DXIL emitter from Mandy-MacOS's separate RDNA2-to-SPIR-V translator and SPIR-V-to-MSL toolchain, and explain the remaining integration boundary.
 
 ## my PC
 
