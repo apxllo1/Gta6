@@ -1,6 +1,6 @@
 # macOS Metal backend: implementation plan
 
-Status: design only. This document does not claim that macOS rendering works.
+Status: partial implementation. The Metal bring-up now allocates shared buffers, submits buffer blits, and allocates private RGBA8 render-target textures. A standalone Swift test also compiles MSL, renders an offscreen triangle, and verifies pixel readback on Apple silicon. The runtime is not yet connected to this backend, and no game rendering or gameplay is claimed.
 
 ## Goal
 
@@ -17,6 +17,17 @@ The target is a compatibility runtime, not a source-code port of the game. A com
 - `victory-shader/src/native.rs` already parses Xbox DXIL container metadata and extracts native GFX10 program payloads. The GFX10 decoder/IR and shader analysis are valuable reusable foundations.
 - `victory-gpu/src/resource.rs`, `list.rs`, `queue.rs`, `device.rs`, and related modules contain substantial console ABI and resource semantics, but host execution is currently Windows-specific.
 - The non-Windows HLE path currently returns `no host` for shader precompile/cache operations. This is an explicit missing backend, not a working Metal path.
+
+## Verified progress on `dev`
+
+- The macOS-only `victory-gpu::metal` module acquires the default Metal device and command queue.
+- It allocates CPU-visible shared buffers with bounds-checked reads and exclusive writes.
+- It submits a native Metal blit encoder to copy buffer ranges and checks command-buffer completion.
+- It allocates private RGBA8 2D textures for render-target and shader-read use.
+- The committed Swift integration test compiles MSL, creates a render pipeline, draws an offscreen triangle, and verifies the center pixel.
+- Apple-silicon CI compiles and runs the Rust Metal tests, guest-image tests, and the current ARM64 leaf-translation tests.
+
+These are backend bring-up tests, not tests of the GTA 6 executable. The Rust Metal resource objects are not yet used by the D3D12.X command-list path. The current host shader emitter still produces DXIL for D3D12; a Metal shader lowering/emission path is not implemented.
 
 ## Backend design
 
