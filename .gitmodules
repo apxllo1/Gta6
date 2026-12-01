@@ -1,3 +1,6 @@
 [submodule "third_party/mandy-macos"]
 	path = third_party/mandy-macos
 	url = https://github.com/ProjectLeonida/Mandy-MacOS.git
+[submodule "third_party/mandy"]
+	path = third_party/mandy
+	url = https://github.com/ProjectLeonida/mandy.git
