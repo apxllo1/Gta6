@@ -35,7 +35,7 @@ own changes to the code, each one measured on my PC before being kept.
 Gameplay still requires Windows. The experimental port maps an Xbox executable
 and includes an Apple silicon CPU smoke test for synthetic code only. See the
 [Apple silicon port status](source/docs/macos-port.md) for the checks and the
-remaining steps toward 60 FPS.
+remaining steps toward 60 FPS. The [native macOS architecture plan](source/docs/native-macos-architecture.md) tracks the remaining Windows-host dependencies and the acceptance gates for replacing them with Apple-native services.
 
 ## my PC
 
