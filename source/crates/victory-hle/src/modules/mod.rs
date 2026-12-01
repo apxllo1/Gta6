@@ -19,6 +19,7 @@ pub mod dstorage;
 #[cfg(windows)]
 pub mod files;
 pub mod gameinput;
+#[cfg(windows)]
 pub mod kernel;
 #[cfg(windows)]
 pub mod lifecycle;
@@ -47,6 +48,7 @@ use crate::HleModule;
 
 pub(crate) fn all() -> Vec<HleModule> {
     let mut all = vec![
+        #[cfg(windows)]
         kernel::module(),
         xgameruntime::module(),
         gameinput::module(),
