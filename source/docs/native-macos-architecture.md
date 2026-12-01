@@ -26,6 +26,15 @@ Its README reports an experimental native macOS Metal path that reaches the worl
 
 The upstream project is mostly C/C++/Objective-C++ and has a separate build graph. Our workspace is Rust. The pinned submodule is a reviewable source reference, not a build dependency. Do not copy whole subsystems blindly; port individual semantics behind our existing Rust interfaces and preserve per-file origin and licence notices.
 
+
+## Second upstream reference: translated GFX10 shaders
+
+We also pinned [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) at `third_party/mandy`, commit `99a29d10ee734520c9cf1d164138b605ff636ec5`. Its `leonida-shader` crate is a useful reference for DXBC/DXIL parsing, Xbox native-program extraction, GFX10 decoding, SSA construction, wave/resource semantics and DXIL emission. It emits DXIL for D3D12; it does **not** emit SPIR-V or MSL.
+
+Mandy-MacOS's separate `shaderc_msl` pipeline accepts SPIR-V, applies SPIR-V pre-passes, runs SPIRV-Cross to emit MSL 3.1, and invokes Apple's Metal compiler to create content-addressed metallibs. Its own origin notes identify a separate translator copy that generated its SPIR-V corpus. No direct GFX10-to-SPIR-V bridge between these two repositories has been established. Our route must therefore be proven as either a direct GFX10-to-MSL backend or a validated GFX10-to-SPIR-V stage followed by the MSL recipe. See [detailed integration notes](mandy-macos-integration.md).
+
+The two pinned repositories are source references, not workspace build dependencies. Their game-derived translated shader corpora, metallibs and extracted title data are not vendored. Use synthetic shader fixtures and compare translator semantics, not proprietary generated payloads.
+
 ## Required architecture
 
 1. **Guest CPU execution:** build an ARM64 dynamic binary translation (DBT) engine with explicit guest state. Start with a documented instruction subset and correctness tests, then extend to the title's measured instruction census. Preserve guest flags, exceptions, memory ordering, atomics, vector state, and ABI. Unsupported instructions must fail closed with an address and reason.
