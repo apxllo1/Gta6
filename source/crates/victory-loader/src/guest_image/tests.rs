@@ -1,0 +1,119 @@
+use super::*;
+
+const PREFERRED: u64 = 0x1_4000_0000;
+const OPTIONS: usize = 0x58;
+const SECTION: usize = OPTIONS + 240;
+const TABLE: usize = 0x220;
+const DIRECTORY: usize = OPTIONS + 112 + 5 * 8;
+
+fn put16(d: &mut [u8], at: usize, value: u16) {
+    d[at..at + 2].copy_from_slice(&value.to_le_bytes());
+}
+
+fn put32(d: &mut [u8], at: usize, value: u32) {
+    d[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Self-contained PE fixture: .text at RVA 0x1000 and .bss at 0x2000.
+fn fixture() -> Vec<u8> {
+    let mut d = vec![0u8; 0x400];
+    d[..2].copy_from_slice(b"MZ");
+    put32(&mut d, 0x3c, 0x40);
+    d[0x40..0x44].copy_from_slice(b"PE\0\0");
+    put16(&mut d, 0x44, 0x8664);
+    put16(&mut d, 0x46, 2);
+    put16(&mut d, 0x54, 240);
+    put16(&mut d, 0x56, 0x22);
+    put16(&mut d, OPTIONS, 0x20b);
+    put32(&mut d, OPTIONS + 16, 0x1000);
+    d[OPTIONS + 24..OPTIONS + 32].copy_from_slice(&PREFERRED.to_le_bytes());
+    put32(&mut d, OPTIONS + 32, 0x1000);
+    put32(&mut d, OPTIONS + 36, 0x200);
+    put32(&mut d, OPTIONS + 56, 0x3000);
+    put32(&mut d, OPTIONS + 60, 0x200);
+    put32(&mut d, OPTIONS + 108, 16);
+    put32(&mut d, DIRECTORY, 0x1020);
+    put32(&mut d, DIRECTORY + 4, 12);
+    d[SECTION..SECTION + 5].copy_from_slice(b".text");
+    put32(&mut d, SECTION + 8, 0x80);
+    put32(&mut d, SECTION + 12, 0x1000);
+    put32(&mut d, SECTION + 16, 0x200);
+    put32(&mut d, SECTION + 20, 0x200);
+    put32(&mut d, SECTION + 36, 0x6000_0020);
+    d[SECTION + 40..SECTION + 44].copy_from_slice(b".bss");
+    put32(&mut d, SECTION + 48, 0x100);
+    put32(&mut d, SECTION + 52, 0x2000);
+    put32(&mut d, SECTION + 76, 0xC000_0080);
+    d[0x200] = 0xc3; // ret (not executed).
+    d[0x208..0x210].copy_from_slice(&(PREFERRED + 0x1000).to_le_bytes());
+    d[0x280] = 0xff; // Raw alignment padding: not part of mapped .text.
+    put32(&mut d, TABLE, 0x1000);
+    put32(&mut d, TABLE + 4, 12);
+    put16(&mut d, TABLE + 8, 0xa008);
+    d
+}
+
+#[test]
+fn maps_headers_sections_and_zero_fill_at_preferred_base() {
+    let original = fixture();
+    let image = GuestImage::map(&original, None).unwrap();
+    assert_eq!(image.base, PREFERRED);
+    assert_eq!(image.entry_address(), Some(PREFERRED + 0x1000));
+    assert_eq!(image.relocation_count, 0);
+    assert_eq!(image.bytes().len(), 0x3000);
+    assert_eq!(&image.bytes()[..0x200], &original[..0x200]);
+    assert_eq!(&image.bytes()[0x1000..0x1080], &original[0x200..0x280]);
+    assert!(image.bytes()[0x1080..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn relocates_guest_pointers_in_both_directions() {
+    let original = fixture();
+    for base in [PREFERRED - 0x10000, PREFERRED + 0x10000] {
+        let image = GuestImage::map(&original, Some(base)).unwrap();
+        assert_eq!(image.entry_address(), Some(base + 0x1000));
+        assert_eq!(image.relocation_count, 1);
+        assert_eq!(layout::read_u64(image.bytes(), 0x1008), Some(base + 0x1000));
+        assert_eq!(layout::read_u64(&original, 0x208), Some(PREFERRED + 0x1000));
+    }
+}
+
+#[test]
+fn refuses_rebase_without_relocations() {
+    let mut original = fixture();
+    put32(&mut original, DIRECTORY, 0);
+    put32(&mut original, DIRECTORY + 4, 0);
+    assert!(GuestImage::map(&original, None).is_ok());
+    assert!(GuestImage::map(&original, Some(PREFERRED + 0x10000)).unwrap_err().to_string().contains("no usable base relocations"));
+}
+
+#[test]
+fn refuses_invalid_image_sizes_and_overlapping_sections() {
+    let mut original = fixture();
+    put32(&mut original, SECTION + 52, 0x1040);
+    assert!(GuestImage::map(&original, None).unwrap_err().to_string().contains("overlapping sections"));
+    put32(&mut original, OPTIONS + 56, u32::MAX);
+    assert!(GuestImage::map(&original, None).unwrap_err().to_string().contains("oversized guest image"));
+}
+
+#[test]
+fn refuses_malformed_relocation_records() {
+    let base = Some(PREFERRED + 0x10000);
+    let mut original = fixture();
+    put16(&mut original, TABLE + 8, 0x3008);
+    assert!(GuestImage::map(&original, base).unwrap_err().to_string().contains("unsupported base relocation type"));
+    put32(&mut original, TABLE + 4, 14);
+    assert!(GuestImage::map(&original, base).unwrap_err().to_string().contains("invalid relocation block size"));
+    put32(&mut original, DIRECTORY, 0x107c);
+    assert!(GuestImage::map(&original, base).unwrap_err().to_string().contains("not fully file-backed"));
+}
+
+#[test]
+fn refuses_out_of_bounds_pointer_and_base_overflow() {
+    let mut original = fixture();
+    put32(&mut original, TABLE, 0x3000);
+    assert!(GuestImage::map(&original, Some(PREFERRED + 0x10000)).unwrap_err().to_string().contains("target is outside the image"));
+    assert!(GuestImage::map(&original, Some(PREFERRED + 1)).unwrap_err().to_string().contains("aligned"));
+    put32(&mut original, OPTIONS + 56, 0x20000);
+    assert!(GuestImage::map(&original, Some(u64::MAX - 0xffff)).unwrap_err().to_string().contains("range overflows"));
+}

@@ -1,0 +1,151 @@
+//! Maps an original PE32+ image into guest address space without asking the
+//! host OS to load it. The resulting bytes are data, never executable host memory.
+
+use anyhow::{Context, Result, bail, ensure};
+use victory_pe::{ImageInfo, layout};
+
+// Avoid committing arbitrarily large allocations based on an image header.
+const MAX_IMAGE_BYTES: usize = 1 << 30;
+
+#[derive(Debug)]
+pub struct GuestImage {
+    pub info: ImageInfo,
+    /// Guest virtual address, not the host address of the backing buffer.
+    pub base: u64,
+    bytes: Vec<u8>,
+    pub relocation_count: usize,
+}
+
+impl GuestImage {
+    /// Use the preferred address unless an alternate guest base is requested.
+    /// Does not bind imports, initialize TLS, or execute the entry point.
+    pub fn map(original: &[u8], base: Option<u64>) -> Result<Self> {
+        let info = ImageInfo::parse(original)?;
+        let size = info.size_of_image as usize;
+        ensure!(
+            (1..=MAX_IMAGE_BYTES).contains(&size),
+            "invalid or oversized guest image ({size} bytes)"
+        );
+        let base = base.unwrap_or(info.image_base);
+        ensure!(base.is_multiple_of(0x10000), "guest base must be aligned to 64 KiB");
+        ensure!(base.checked_add(size as u64).is_some(), "guest address range overflows");
+        ensure!(info.entry_rva < info.size_of_image, "entry point is outside the image");
+
+        let opt = layout::optional_header_offset(original).context("missing optional header")?;
+        let headers = layout::read_u32(original, opt + layout::OPT_SIZE_OF_HEADERS)
+            .context("missing size of headers")? as usize;
+        ensure!(
+            headers >= opt + layout::OPT_SIZE_OF_HEADERS + 4
+                && headers <= size
+                && headers <= original.len(),
+            "invalid image header range"
+        );
+
+        // Validate before allocating. Keep separate spans for mapped data and
+        // file-backed data, so relocation records cannot come from zero-fill.
+        let mut spans = Vec::with_capacity(info.sections.len());
+        for section in &info.sections {
+            let length = match section.virtual_size {
+                0 => section.file_size,
+                virtual_size => virtual_size,
+            } as usize;
+            if length == 0 {
+                continue;
+            }
+            let start = section.rva as usize;
+            let end = start.checked_add(length).context("section RVA range overflows")?;
+            ensure!(
+                start >= headers && end <= size,
+                "section '{}' is outside the image body",
+                section.name
+            );
+            let backed = length.min(section.file_size as usize);
+            spans.push((start..end, section.file_offset as usize, backed));
+        }
+        spans.sort_unstable_by_key(|(range, _, _)| range.start);
+        ensure!(
+            spans.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start),
+            "guest image has overlapping sections"
+        );
+
+        let relocations = if base != info.image_base {
+            ensure!(info.has_relocations, "image has no usable base relocations");
+            let at = layout::data_directory_offset(original, layout::dir::BASERELOC)
+                .context("missing relocation directory")?;
+            let start = layout::read_u32(original, at).context("missing relocation RVA")? as usize;
+            let length = layout::read_u32(original, at + 4).context("missing relocation size")? as usize;
+            let end = start.checked_add(length).context("relocation range overflows")?;
+            let from = if end <= headers {
+                Some(start)
+            } else {
+                spans.iter().find_map(|(range, file, backed)| {
+                    (start >= range.start && end <= range.start + *backed)
+                        .then(|| *file + (start - range.start))
+                })
+            }
+            .context("relocation directory is not fully file-backed")?;
+            Some(&original[from..from + length])
+        } else {
+            None
+        };
+
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).context("allocating guest image")?;
+        bytes.resize(size, 0);
+        bytes[..headers].copy_from_slice(&original[..headers]);
+        for (range, file, backed) in &spans {
+            if *backed != 0 {
+                bytes[range.start..range.start + *backed]
+                    .copy_from_slice(&original[*file..*file + *backed]);
+            }
+        }
+        let relocation_count = match relocations {
+            Some(records) => {
+                apply_relocations(records, &mut bytes, base.wrapping_sub(info.image_base))?
+            }
+            None => 0,
+        };
+        Ok(Self {
+            info,
+            base,
+            bytes,
+            relocation_count,
+        })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn entry_address(&self) -> Option<u64> {
+        (self.info.entry_rva != 0).then(|| self.base + u64::from(self.info.entry_rva))
+    }
+}
+
+fn apply_relocations(mut records: &[u8], bytes: &mut [u8], delta: u64) -> Result<usize> {
+    let mut count = 0;
+    while !records.is_empty() {
+        let page = layout::read_u32(records, 0).context("truncated relocation header")?;
+        let size = layout::read_u32(records, 4).context("truncated relocation header")? as usize;
+        ensure!(page.is_multiple_of(4096), "unaligned relocation page");
+        ensure!(size >= 8 && size.is_multiple_of(2) && size <= records.len(), "invalid relocation block size");
+        for slot in records[8..size].chunks_exact(2) {
+            let word = u16::from_le_bytes([slot[0], slot[1]]);
+            match word >> 12 {
+                0 => (), // IMAGE_REL_BASED_ABSOLUTE (padding).
+                10 => { // IMAGE_REL_BASED_DIR64.
+                    let target = page.checked_add(u32::from(word & 0xfff)).context("relocation target RVA overflows")? as usize;
+                    let before = layout::read_u64(bytes, target).context("relocation target is outside the image")?;
+                    bytes[target..target + 8].copy_from_slice(&before.wrapping_add(delta).to_le_bytes());
+                    count += 1;
+                }
+                kind => bail!("unsupported base relocation type {kind}"),
+            }
+        }
+        records = &records[size..];
+    }
+    Ok(count)
+}
+
+#[cfg(test)]
+mod tests;

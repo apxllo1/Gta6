@@ -30,6 +30,13 @@ own changes to the code, each one measured on my PC before being kept.
 > your own copy of the title. It is not affiliated with or endorsed by the
 > title's developer or publisher.
 
+## Apple silicon port
+
+Gameplay still requires Windows. The experimental port maps an Xbox executable
+and includes an Apple silicon CPU smoke test for synthetic code only. See the
+[Apple silicon port status](source/docs/macos-port.md) for the checks and the
+remaining steps toward 60 FPS.
+
 ## my PC
 
 | | |

@@ -139,6 +139,13 @@ enum Command {
         #[arg(long, hide = true)]
         these: Option<String>,
     },
+    /// Check how a PE32+ image maps into guest memory, without running it.
+    MapGuest {
+        exe: PathBuf,
+        /// Alternate guest base address in decimal or 0x-prefixed hex.
+        #[arg(long, value_parser = parse_guest_base)]
+        base: Option<u64>,
+    },
     /// Prepare, map and bind a title executable; with --execute, run it.
     Run {
         exe: PathBuf,
@@ -229,6 +236,7 @@ fn main() -> Result<()> {
         Command::Shaders { paths, jobs, list } => translate::precompile(paths, jobs, list),
         #[cfg(windows)]
         Command::Warm { jobs, limit, again, used, these } => warm::run(jobs, limit, again, used, these),
+        Command::MapGuest { exe, base } => run::map_guest(&exe, base),
         Command::Run {
             exe,
             unimplemented,
@@ -243,6 +251,14 @@ fn main() -> Result<()> {
         #[cfg(all(windows, feature = "diagnostics"))]
         Command::Replay(options) => replay::run(options),
         Command::Config => show_config(),
+    }
+}
+
+fn parse_guest_base(value: &str) -> Result<u64, std::num::ParseIntError> {
+    if let Some(hex) = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+    } else {
+        value.parse()
     }
 }
 

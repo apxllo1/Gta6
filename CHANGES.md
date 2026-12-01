@@ -11,6 +11,13 @@ an AMD Radeon RX 7900 XTX, and not on NVIDIA or Intel cards.
 Measurements are from the reference PC: Windows 11 Pro, Ryzen 9 7950X3D, 32 GB RAM
 with a 96 GB page file, AMD Radeon RX 7900 XTX 24 GB, Xbox Series X profile, 4K output.
 
+## Experimental Apple silicon port (2026-12-01)
+
+- Added `map-guest` and a small x86-64-to-ARM64 leaf translator with synthetic
+  tests under `source/crates/victory-loader`. The Apple silicon CI job tests
+  loading and executes one translated arithmetic function. These changes do
+  not affect Windows gameplay and have no gameplay benchmarks yet.
+
 ## Version 1.0 (2026-11-27)
 
 ### Launcher and tools (new, 2026-11-26 and 2026-11-27)

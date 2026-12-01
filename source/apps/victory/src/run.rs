@@ -615,7 +615,23 @@ mod cpu_check_tests {
     }
 }
 
+pub fn map_guest(exe: &Path, base: Option<u64>) -> Result<()> {
+    let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+    let image = victory_loader::guest_image::GuestImage::map(&original, base)
+        .with_context(|| format!("mapping {}", exe.display()))?;
+    println!("guest base     {:#x} (preferred {:#x})", image.base, image.info.image_base);
+    if let Some(entry) = image.entry_address() {
+        println!("entry address  {entry:#x}");
+    } else {
+        println!("entry address  none");
+    }
+    println!("mapped bytes   {}", image.bytes().len());
+    println!("relocations    {}", image.relocation_count);
+    println!("not executed   imports, TLS and host services were not initialized");
+    Ok(())
+}
+
 #[cfg(not(windows))]
 pub fn run(_: &Path, _: Unimplemented, _: bool, _: bool, _: Console) -> Result<()> {
-    anyhow::bail!("running titles requires Windows")
+    anyhow::bail!("running titles requires Windows; use map-guest to check memory layout without executing the title")
 }

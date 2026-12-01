@@ -1,0 +1,32 @@
+name: Apple silicon port smoke tests
+
+on:
+  pull_request:
+    paths: ['source/**', '.github/workflows/macos-port.yml']
+  push:
+    branches: [main, dev]
+    paths: ['source/**', '.github/workflows/macos-port.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guest-image:
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require an Apple silicon runner
+        run: test "$(uname -m)" = arm64
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Run the guest image tests natively
+        run: cargo test --locked -p victory-loader --lib guest_image::tests
+      - name: Test x86-64 leaf translation and run it as ARM64
+        run: cargo test --locked -p victory-loader --lib guest_cpu::tests
+      - name: Build the CLI and check the map command
+        run: cargo run --locked -p victory -- map-guest --help
