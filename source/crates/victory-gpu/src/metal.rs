@@ -5,6 +5,9 @@
 //! not yet a renderer and does not execute D3D12.X command lists.
 
 use anyhow::{Context, Result, anyhow};
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {}
+
 use objc2_metal::{
     MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue, MTLCreateSystemDefaultDevice,
     MTLDevice,
