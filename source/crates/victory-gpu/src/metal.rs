@@ -14,7 +14,7 @@ unsafe extern "C" {}
 use objc2_metal::{
     MTLBlitCommandEncoder, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus,
     MTLCommandEncoder, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice,
-    MTLResourceOptions,
+    MTLPixelFormat, MTLResourceOptions, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
 /// A retained CPU-visible Metal buffer.
@@ -85,6 +85,25 @@ impl MetalBuffer {
     }
 }
 
+/// A retained private-storage 2D Metal texture.
+pub struct MetalTexture {
+    raw: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn MTLTexture>>,
+    width: usize,
+    height: usize,
+}
+
+impl MetalTexture {
+    /// Texture width in pixels.
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    /// Texture height in pixels.
+    pub fn height(&self) -> usize {
+        self.height
+    }
+}
+
 /// A retained native Metal device and its direct command queue.
 pub struct MetalBackend {
     // Keep the device alive for at least as long as its queue and resources.
@@ -114,6 +133,43 @@ impl MetalBackend {
             .newBufferWithLength_options(length, MTLResourceOptions::StorageModeShared)
             .context("Metal could not allocate a shared buffer")?;
         Ok(MetalBuffer { raw, length })
+    }
+
+    /// Allocate an RGBA8 2D texture for render-target and shader-read use.
+    ///
+    /// The texture uses Metal's default private storage, which is appropriate
+    /// for GPU render targets. CPU readback should go through a staging buffer
+    /// and a blit operation rather than directly mapping this texture.
+    pub fn create_rgba8_render_target(&self, width: usize, height: usize) -> Result<MetalTexture> {
+        if width == 0 || height == 0 {
+            bail!("Metal texture dimensions must be greater than zero");
+        }
+        // Keep dimensions within the baseline 2D texture limit supported by
+        // Apple GPU families targeted by this bring-up backend.
+        if width > 16_384 || height > 16_384 {
+            bail!("Metal texture dimensions exceed the supported 16384-pixel limit");
+        }
+
+        // SAFETY: dimensions are nonzero and within the supported 2D limit.
+        let descriptor = unsafe {
+            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                MTLPixelFormat::RGBA8Unorm,
+                width,
+                height,
+                false,
+            )
+        };
+        descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        let raw = self
+            .device
+            .newTextureWithDescriptor(&descriptor)
+            .context("Metal could not allocate an RGBA8 render target")?;
+
+        Ok(MetalTexture {
+            raw,
+            width,
+            height,
+        })
     }
 
     /// Copy a checked byte range using a native Metal blit command.
@@ -232,6 +288,20 @@ mod tests {
         assert_eq!(actual, expected);
         assert!(buffer.read(30, 3).is_err());
         assert!(buffer.write(31, &[1, 2]).is_err());
+    }
+
+    #[test]
+    fn allocates_rgba8_render_target_texture() {
+        let backend = MetalBackend::new().expect("a Metal device should be available");
+        let texture = backend
+            .create_rgba8_render_target(64, 32)
+            .expect("Metal should allocate a small RGBA8 render target");
+
+        assert_eq!(texture.width(), 64);
+        assert_eq!(texture.height(), 32);
+        assert!(texture.raw.width() == 64);
+        assert!(texture.raw.height() == 32);
+        assert!(backend.create_rgba8_render_target(0, 32).is_err());
     }
 
     #[test]
