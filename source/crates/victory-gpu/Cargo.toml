@@ -48,5 +48,3 @@ windows = { workspace = true, features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.2"
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLDevice", "MTLAllocation", "MTLBuffer", "MTLResource", "MTLCommandQueue", "MTLCommandBuffer", "MTLCommandEncoder", "MTLBlitCommandEncoder", "MTLAllocation", "MTLTexture", "MTLPixelFormat", "MTLTypes"] }
-
-[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
