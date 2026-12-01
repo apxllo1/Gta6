@@ -153,3 +153,15 @@ A Git tree/blob comparison was performed between our `source/crates/victory-shad
 The more useful differences are in the higher-level semantic analysis and emitter. At the pinned comparison, the upstream `ir.rs` has four additional named routines/tests (`unspill_scan`, `count`, `graph`, plus an unspill regression test); `resource.rs` has four additional routines/tests (`for_each_leaf`, `plain_lane`, plus two regression tests). The upstream `emit/lower.rs` is substantially larger (about 16,945 lines vs 14,124) and contains additional DXIL-lowering routines/tests around mesh lowering, LDS, wave operations, resource loads, loop handling and numerical behavior. Some of those changes are upstream D3D12-specific and should not be imported into the Metal backend without checking their contracts.
 
 This comparison is a source-audit result, not a claim that every upstream change is correct or suitable. The next safe port is to inspect the small IR/resource deltas individually, bring over only changes whose semantics are needed, retain upstream attribution/licence headers, and add synthetic regression tests. Do not replace the whole emitter wholesale.
+
+
+## Code ported from the pinned GFX10 translator
+
+After comparing the full source, two higher-level semantic-analysis modules were safe to port as complete files because the upstream versions had no unique public function names in our version and were a strict superset of our existing API surface:
+
+- `victory-shader/src/ir.rs`: adopted upstream's guarded unspill scan. It first checks whether the code contains lane save/restore instructions before doing the expensive analysis, and caches decoded instruction fields/effects during the scan for reuse by IR construction. Upstream adds targeted tests comparing the fast path and full scan across wave32/wave64 cases.
+- `victory-shader/src/resource.rs`: adopted upstream's additional source-leaf traversal and constant-lane spill tracing, with regression coverage for nested source graphs and guarded descriptor accesses at control-flow joins.
+
+Both files now include an explicit upstream path, pinned commit and GPL-3.0 provenance note. These are CPU-side GFX10 semantic-analysis improvements; they do not create an MSL emitter or make the existing DXIL output consumable by Metal.
+
+The Apple Silicon CI run must pass before these imports are considered validated. If it fails, revert or adapt the affected file rather than weakening tests.
