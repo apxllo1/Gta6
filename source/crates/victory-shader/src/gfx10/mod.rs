@@ -126,7 +126,7 @@ pub fn decode(code: &[u8]) -> Result<Vec<Instruction>, ShaderError> {
 pub fn format_mandy_disassembly(code: &[u8], wave64: bool) -> Result<String, ShaderError> {
     let instructions = decode(code)?;
     let mut next = 0usize;
-    let mut output = format!("; native_program code 0x0..0x{:x}\\n", code.len());
+    let mut output = format!("; native_program code 0x0..0x{:x}\n", code.len());
 
     for instruction in instructions {
         if instruction.offset != next {
@@ -140,7 +140,7 @@ pub fn format_mandy_disassembly(code: &[u8], wave64: bool) -> Result<String, Sha
             .get(instruction.offset..end)
             .ok_or(isa(instruction.offset, "instruction encoding exceeds program bytes"))?;
 
-        write!(output, "\\t{} ; encoding: [", instruction.text(wave64))
+        write!(output, "\t{} ; encoding: [", instruction.text(wave64))
             .expect("writing to a String cannot fail");
         for (index, byte) in encoding.iter().enumerate() {
             if index != 0 {
@@ -148,7 +148,7 @@ pub fn format_mandy_disassembly(code: &[u8], wave64: bool) -> Result<String, Sha
             }
             write!(output, "0x{byte:02x}").expect("writing to a String cannot fail");
         }
-        output.push_str("]\\n");
+        output.push_str("]\n");
         next = end;
     }
 
@@ -554,7 +554,7 @@ mod tests {
         let code = bytes(&[S_ENDPGM]);
         assert_eq!(
             format_mandy_disassembly(&code, false).unwrap(),
-            "; native_program code 0x0..0x4\\n\\ts_endpgm ; encoding: [0x00, 0x00, 0x81, 0xbf]\\n"
+            "; native_program code 0x0..0x4\n\ts_endpgm ; encoding: [0x00, 0x00, 0x81, 0xbf]\n"
         );
     }
 
