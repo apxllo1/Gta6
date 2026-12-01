@@ -259,5 +259,4 @@ mod tests {
         );
         assert!(backend.copy_buffer_range(&source, 63, &destination, 0, 2).is_err());
     }
-    }
 }
