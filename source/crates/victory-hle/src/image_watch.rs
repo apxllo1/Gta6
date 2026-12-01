@@ -83,7 +83,6 @@ pub(crate) fn start(base: usize) {
     });
 }
 
-#
 #[cfg(not(windows))]
 pub(crate) fn start(_: usize) {}
 
