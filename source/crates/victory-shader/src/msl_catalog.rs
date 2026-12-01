@@ -83,9 +83,16 @@ impl MslShaderCatalog {
             };
             let optional_text = |column: usize| c.get(column).copied().filter(|v| *v != "-" && !v.is_empty()).map(str::to_owned);
             let passes = if c[8] == "-" || c[8].is_empty() { Vec::new() } else { c[8].split(',').map(str::to_owned).collect() };
+            // Manifest entries are relative to the configured catalog root.
+            // Reject absolute paths and parent traversal so a malformed or
+            // untrusted manifest cannot escape the shader cache directory.
+            let metallib = PathBuf::from(c[4]);
+            if metallib.is_absolute() || metallib.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
+                return Err(MslCatalogError { line: line_number, message: "metallib path must stay inside the catalog root".to_owned() });
+            }
             entries.push(MslShaderEntry {
                 name: c[0].to_owned(), key: c[1].to_owned(), stage: c[2].to_owned(),
-                entry: MslEntryKind::parse(c[3]), metallib: PathBuf::from(c[4]),
+                entry: MslEntryKind::parse(c[3]), metallib,
                 push_buffer: number(c[5], "push buffer")?, tables: pairs(c[6], ',')?,
                 vertex_as_kernel: c[7] == "1", passes,
                 descriptor_arrays: pairs(c.get(9).copied().unwrap_or("-"), ',')?,
@@ -139,5 +146,9 @@ mod tests {
         assert!(MslShaderCatalog::parse(bad, ".").unwrap_err().message.contains("push buffer"));
         let pair = "name\tkey\tps\tfragment\ta.metallib\t-\tbroken\t0\t-\n";
         assert!(MslShaderCatalog::parse(pair, ".").unwrap_err().message.contains("invalid pair"));
+        let traversal = "name\tkey\tps\tfragment\t../outside.metallib\t-\t-\t0\t-\n";
+        assert!(MslShaderCatalog::parse(traversal, ".").unwrap_err().message.contains("inside the catalog root"));
+        let absolute = "name\tkey\tps\tfragment\t/tmp/outside.metallib\t-\t-\t0\t-\n";
+        assert!(MslShaderCatalog::parse(absolute, ".").unwrap_err().message.contains("inside the catalog root"));
     }
 }
