@@ -25,6 +25,7 @@ jobs:
       run:
         working-directory: source
     steps:
+      - uses: actions/checkout@v5
       - name: Cancel older runs of this workflow
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,7 +36,6 @@ jobs:
                 gh run cancel "$run_id" || true
               fi
             done
-      - uses: actions/checkout@v5
       - name: Require an Apple silicon runner
         run: test "$(uname -m)" = arm64
       - name: Install the pinned Rust toolchain
