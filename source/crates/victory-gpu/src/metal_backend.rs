@@ -74,12 +74,10 @@ mod tests {
         backend
             .copy_buffer(&source, 3, &destination, 9, payload.len())
             .expect("buffer copy");
-        assert_eq!(
-            backend
-                .read_buffer(&destination, 9, payload.len())
-                .expect("buffer readback"),
-            payload
-        );
+        let copied = backend
+            .read_buffer(&destination, 9, payload.len())
+            .expect("buffer readback");
+        assert_eq!(copied.as_slice(), payload);
 
         // Width 17 forces a row pitch larger than the tightly packed pixels.
         let texture = backend
