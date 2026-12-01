@@ -30,5 +30,7 @@ jobs:
         run: cargo test --locked -p victory-loader --lib guest_image::tests
       - name: Test x86-64 leaf translation and run it as ARM64
         run: cargo test --locked -p victory-loader --lib guest_cpu::tests
+      - name: Compile the native macOS CLI
+        run: cargo check --locked -p victory
       - name: Compile MSL, render offscreen, and verify pixel readback
         run: swift crates/victory-gpu/tests/metal_offscreen_smoke.swift
