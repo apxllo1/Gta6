@@ -23,8 +23,7 @@ pub struct MetalBackend {
 impl MetalBackend {
     /// Acquire the system's default Metal device and create a command queue.
     pub fn new() -> Result<Self> {
-        // SAFETY: Metal's factory returns a retained Objective-C object or nil.
-        let device = unsafe { MTLCreateSystemDefaultDevice() }
+        let device = MTLCreateSystemDefaultDevice()
             .context("Metal is unavailable: no default Metal device was found")?;
         let queue = device
             .newCommandQueue()
