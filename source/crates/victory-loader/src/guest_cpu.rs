@@ -41,7 +41,7 @@ pub fn lower_leaf(guest: &[u8]) -> Result<Vec<u32>> {
                 host.push(RET);
                 return Ok(host);
             }
-            _ => bail!("unsupported guest instruction at {offset:#x} (first byte {opcode:#04x})"),
+            _ => bail!("unsupported guest instruction at guest offset {offset:#x} (first byte {opcode:#04x})"),
         }
     }
     bail!("guest leaf has no return")
