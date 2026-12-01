@@ -100,3 +100,55 @@ guard centerPixel == [255, 0, 0, 255] else {
 }
 
 print("PASS: \(device.name) compiled MSL, rendered an offscreen triangle, and read back RGBA=\(centerPixel)")
+
+let computeShader = #"""
+#include <metal_stdlib>
+using namespace metal;
+
+kernel void compute_main(
+    device uint *output [[buffer(0)]],
+    uint id [[thread_position_in_grid]]
+) {
+    output[id] = id * 3u + 7u;
+}
+"""#
+
+guard let computeLibrary = try? device.makeLibrary(source: computeShader, options: nil),
+      let computeFunction = computeLibrary.makeFunction(name: "compute_main") else {
+    fail("Metal compute shader compilation failed", 10)
+}
+guard let computePipeline = try? device.makeComputePipelineState(function: computeFunction) else {
+    fail("compute pipeline creation failed", 11)
+}
+
+let elementCount = 257
+let outputLength = elementCount * MemoryLayout<UInt32>.stride
+guard let outputBuffer = device.makeBuffer(length: outputLength, options: .storageModeShared) else {
+    fail("compute output buffer allocation failed", 12)
+}
+guard let computeCommandBuffer = queue.makeCommandBuffer(),
+      let computeEncoder = computeCommandBuffer.makeComputeCommandEncoder() else {
+    fail("could not create compute command encoder", 13)
+}
+computeEncoder.setComputePipelineState(computePipeline)
+computeEncoder.setBuffer(outputBuffer, offset: 0, index: 0)
+let threadsPerGroup = min(computePipeline.maxTotalThreadsPerThreadgroup, elementCount)
+computeEncoder.dispatchThreads(
+    MTLSize(width: elementCount, height: 1, depth: 1),
+    threadsPerThreadgroup: MTLSize(width: threadsPerGroup, height: 1, depth: 1)
+)
+computeEncoder.endEncoding()
+computeCommandBuffer.commit()
+computeCommandBuffer.waitUntilCompleted()
+guard computeCommandBuffer.status == .completed else {
+    fail("compute command failed: \(String(describing: computeCommandBuffer.error))", 14)
+}
+
+let output = outputBuffer.contents().bindMemory(to: UInt32.self, capacity: elementCount)
+for index in 0..<elementCount {
+    let expected = UInt32(index) * 3 + 7
+    guard output[index] == expected else {
+        fail("compute output mismatch at \(index): got \(output[index]), expected \(expected)", 15)
+    }
+}
+print("PASS: \(device.name) compiled MSL compute, dispatched \(elementCount) threads, and verified output")
