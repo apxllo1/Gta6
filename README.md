@@ -47,6 +47,8 @@ drop-in for ViceRecomp. See the [Mandy-MacOS integration notes](source/docs/mand
 for the measured claims, architecture mapping, licence notes and integration gates.
 The submodule is not built by our workspace or CI and contains no game payload. We have begun a native Rust integration with `victory-shader::msl_catalog`, which reads the upstream SPIR-V-to-MSL shader manifest format; it is metadata support only, not a GFX10 translator or Metal pipeline loader.
 
+We also pin [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) at `third_party/mandy` as a reference for Xbox GFX10 shader decoding, IR and translation semantics. Its current shader crate emits DXIL for D3D12, not SPIR-V/MSL, so it is not a drop-in Metal compiler. The detailed notes distinguish that translator from Mandy-MacOS's separate SPIR-V-to-MSL toolchain and explain the missing bridge.
+
 ## my PC
 
 | | |
