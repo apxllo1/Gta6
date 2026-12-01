@@ -18,6 +18,14 @@ Do not mechanically delete every occurrence of "Windows". Some are part of the g
 | Pipeline/cache | Offline pipeline conversion and shader cache infrastructure exist, but host pipeline creation is Windows-specific. | Define portable cache keys and a Metal pipeline creation/cache path. |
 | App/runtime | README and `source/docs/macos-port.md` state that gameplay still requires Windows. Existing macOS checks are synthetic and explicitly do not run the title. | A macOS-native app lifecycle, event loop, input, audio, storage, crash reporting, and present path are still needed. |
 
+## Upstream prior art: Mandy-MacOS
+
+We pinned [ProjectLeonida/Mandy-MacOS](https://github.com/ProjectLeonida/Mandy-MacOS) as a source-reference submodule at `third_party/mandy-macos`, commit `b807b205cf42957906d75376bb89fc87355d957f`. See [the integration research and status notes](mandy-macos-integration.md).
+
+Its README reports an experimental native macOS Metal path that reaches the world and hands over player control at roughly 1.8–3 FPS on one M4 Pro / 24 GB system. Treat these as upstream-reported measurements, not independently reproduced results. The same README says the demonstrated host is Mach-O x86-64 under Rosetta 2; its FEXCore ARM64 path reaches WinMain only. Thus it demonstrates substantial native macOS services and Metal graphics work, but does not demonstrate a complete native ARM64 guest-CPU path.
+
+The upstream project is mostly C/C++/Objective-C++ and has a separate build graph. Our workspace is Rust. The pinned submodule is a reviewable source reference, not a build dependency. Do not copy whole subsystems blindly; port individual semantics behind our existing Rust interfaces and preserve per-file origin and licence notices.
+
 ## Required architecture
 
 1. **Guest CPU execution:** build an ARM64 dynamic binary translation (DBT) engine with explicit guest state. Start with a documented instruction subset and correctness tests, then extend to the title's measured instruction census. Preserve guest flags, exceptions, memory ordering, atomics, vector state, and ABI. Unsupported instructions must fail closed with an address and reason.
@@ -25,7 +33,7 @@ Do not mechanically delete every occurrence of "Windows". Some are part of the g
 3. **Xbox HLE on macOS:** retain console-specific implementations. Replace host pass-through with explicit macOS providers for the imported services actually needed (threads/synchronization, virtual memory, clocks, files, sockets if required, audio, input, and display). Record unresolved imports rather than silently stubbing behavior.
 4. **Metal backend:** implement the D3D12.X-facing objects and command semantics over Metal. Preserve resource lifetime, barriers/hazards, queue ordering, fences, descriptor indexing, formats, copies, queries, and presentation. Keep the backend interface platform-neutral and test it with captured/synthetic command streams before title workloads.
 5. **Metal shader path:** share Xbox shader parsing and semantic analysis, but add a distinct Metal lowering/emission path. Do not try to feed DXIL to Metal or assume the existing DXIL emitter is portable. Validate arithmetic, wave operations, texture sampling, atomics, derivatives, and stage IO against small reference shaders.
-6. **App and validation:** run as an ordinary macOS app/process with native windowing, input, audio, file access, and frame presentation. Gate progress on repeatable end-to-end workloads and measured presented frames on named Apple silicon hardware.
+6. **App and validation:** run as an ordinary macOS app/process with native windowing, input, audio, file access, and frame presentation. Gate progress on repeatable end-to-end workloads and measured presented frames on named hardware.
 
 ## Work order and acceptance gates
 
