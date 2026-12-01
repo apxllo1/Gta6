@@ -33,7 +33,12 @@ fn refuses_anything_outside_the_leaf_contract() {
     assert!(lower_leaf(&[0x48, 0x05, 1, 0, 0, 0, 0xc3]).unwrap_err().to_string().contains("uninitialized RAX"));
     let mut guest = load_rax(0);
     guest.push(0x90);
-    assert!(lower_leaf(&guest).unwrap_err().to_string().contains("at guest offset 0xa"));
+    let unsupported = lower_leaf(&guest).unwrap_err();
+    let message = format!("{unsupported:#}");
+    assert!(
+        message.contains("unsupported guest instruction") && message.contains("0xa"),
+        "unexpected unsupported-instruction error: {message}"
+    );
     guest[10] = 0xc3;
     guest.push(0xc3);
     assert!(lower_leaf(&guest).unwrap_err().to_string().contains("bytes after guest return"));
