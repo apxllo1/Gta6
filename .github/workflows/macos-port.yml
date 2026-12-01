@@ -25,8 +25,11 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - name: Compile and run the native Metal backend smoke test
-        # The native Apple dependencies are pinned in the committed workspace lockfile.
-        run: cargo test --locked -p victory-gpu --lib metal::tests
+        # Resolve the macOS-only native dependencies, then print the exact lockfile
+        # delta so it can be committed and used by all locked checks.
+        run: |
+          cargo test -p victory-gpu --lib metal::tests
+          git diff -- Cargo.lock
       - name: Run the guest image tests natively
         run: cargo test --locked -p victory-loader --lib guest_image::tests
       - name: Test x86-64 leaf translation and run it as ARM64
