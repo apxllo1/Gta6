@@ -32,10 +32,20 @@ own changes to the code, each one measured on my PC before being kept.
 
 ## Apple silicon port
 
-Gameplay still requires Windows. The experimental port maps an Xbox executable
-and includes an Apple silicon CPU smoke test for synthetic code only. See the
-[Apple silicon port status](source/docs/macos-port.md) for the checks and the
-remaining steps toward 60 FPS. The [native macOS architecture plan](source/docs/native-macos-architecture.md) tracks the remaining Windows-host dependencies and the acceptance gates for replacing them with Apple-native services.
+Gameplay in **this ViceRecomp repository** still requires Windows. The experimental
+port maps an Xbox executable and includes an Apple silicon CPU smoke test for
+synthetic code only. See the [Apple silicon port status](source/docs/macos-port.md)
+for the checks and the [native macOS architecture plan](source/docs/native-macos-architecture.md)
+for the remaining Windows-host dependencies.
+
+We have also pinned [ProjectLeonida/Mandy-MacOS](https://github.com/ProjectLeonida/Mandy-MacOS)
+as a source-reference submodule at `third_party/mandy-macos`. Its upstream README
+reports an experimental macOS Metal path reaching gameplay at roughly 1.8–3 FPS
+on one M4 Pro, while the x86-64 host runs under Rosetta 2; its FEX-based ARM64
+path is reported to reach WinMain only. This is useful prior art, not a working
+drop-in for ViceRecomp. See the [Mandy-MacOS integration notes](source/docs/mandy-macos-integration.md)
+for the measured claims, architecture mapping, licence notes and integration gates.
+The submodule is not built by our workspace or CI and contains no game payload.
 
 ## my PC
 
@@ -143,8 +153,8 @@ own copy of the title.
    set them at the top of `tools\settings.ps1`.
 3. Run `BUILD.bat` (first time and after any code change).
 4. Run `PREPARE.bat` and pick Quick (or Full when you have time).
-5. Run `ViceRecomp.bat` from a normal window (not as administrator) and pick
-   a mode:
+5. Run `ViceRecomp.bat` from a normal window (not as administrator) and pick a
+   mode:
    - **1 Quality**: ray tracing on, 10 to 27 fps depending on the scene.
    - **2 Fluidity**: ray tracing off, about 24 fps.
    - **3 Diagnostic**: as Quality, with a detailed log, a little slower.
