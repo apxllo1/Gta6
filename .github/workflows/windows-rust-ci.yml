@@ -1,0 +1,63 @@
+name: Windows Rust build and tests
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'source/**'
+      - 'tools/build.ps1'
+      - '.github/workflows/windows-rust-ci.yml'
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'source/**'
+      - 'tools/build.ps1'
+      - '.github/workflows/windows-rust-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v5
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Cache Cargo dependencies and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: source -> target
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run the complete workspace test suite
+        run: cargo test --locked --workspace
+
+      - name: Build the release executable
+        run: cargo build --locked --release -p victory
+
+      - name: Build the diagnostic executable
+        run: cargo build --locked --profile diag -p victory --features diagnostics
+
+      - name: Publish both Windows executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: victory-windows-x64
+          if-no-files-found: error
+          path: |
+            source/target/release/victory.exe
+            source/target/diag/victory.exe
