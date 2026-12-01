@@ -59,6 +59,8 @@ pub mod port_descriptors;
 mod port_journal;
 #[cfg(windows)]
 mod land;
+#[cfg(target_os = "macos")]
+pub mod metal;
 pub mod list;
 pub mod object;
 pub mod pipeline;
