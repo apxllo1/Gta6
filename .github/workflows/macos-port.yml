@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest smoke-test run active across pushes and PR updates.
+concurrency:
+  group: apple-silicon-port-smoke-tests
+  cancel-in-progress: true
+
 jobs:
   guest-image:
     runs-on: macos-15
