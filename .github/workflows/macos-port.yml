@@ -42,6 +42,8 @@ jobs:
         run: rustup toolchain install
       - name: Compile and run the native Metal backend smoke test
         run: cargo test --locked -p victory-gpu --lib metal
+      - name: Test the Metal shader catalog parser
+        run: cargo test --locked -p victory-shader
       - name: Run the guest image tests natively
         run: cargo test --locked -p victory-loader --lib guest_image::tests
       - name: Test x86-64 leaf translation and run it as ARM64
