@@ -12,8 +12,9 @@ use anyhow::{Context, Result, anyhow, bail};
 unsafe extern "C" {}
 
 use objc2_metal::{
-    MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue,
-    MTLCreateSystemDefaultDevice, MTLDevice, MTLResourceOptions,
+    MTLBlitCommandEncoder, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus,
+    MTLCommandEncoder, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice,
+    MTLResourceOptions,
 };
 
 /// A retained CPU-visible Metal buffer.
@@ -115,6 +116,62 @@ impl MetalBackend {
         Ok(MetalBuffer { raw, length })
     }
 
+    /// Copy a checked byte range using a native Metal blit command.
+    ///
+    /// Both buffers are retained by the caller for the duration of this
+    /// synchronous submission. Waiting for completion makes the destination
+    /// safe to read from the CPU after this method returns.
+    pub fn copy_buffer_range(
+        &self,
+        source: &MetalBuffer,
+        source_offset: usize,
+        destination: &MetalBuffer,
+        destination_offset: usize,
+        length: usize,
+    ) -> Result<()> {
+        source.checked_range(source_offset, length)?;
+        destination.checked_range(destination_offset, length)?;
+        if length == 0 {
+            return Ok(());
+        }
+
+        let command_buffer = self
+            .queue
+            .commandBuffer()
+            .context("Metal could not allocate a command buffer")?;
+        let encoder = command_buffer
+            .blitCommandEncoder()
+            .context("Metal could not create a blit command encoder")?;
+
+        // SAFETY: both ranges were checked against their live allocations;
+        // the source and destination buffers stay borrowed until completion.
+        unsafe {
+            encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
+                &source.raw,
+                source_offset,
+                &destination.raw,
+                destination_offset,
+                length,
+            );
+        }
+        encoder.endEncoding();
+        command_buffer.commit();
+        command_buffer.waitUntilCompleted();
+
+        let status = command_buffer.status();
+        if status != MTLCommandBufferStatus::Completed {
+            let detail = command_buffer
+                .error()
+                .map(|error| format!("{error:?}"))
+                .unwrap_or_else(|| "Metal supplied no NSError detail".to_owned());
+            return Err(anyhow!(
+                "Metal buffer copy finished with status {:?}: {detail}",
+                status
+            ));
+        }
+        Ok(())
+    }
+
     /// Submit an empty command buffer and wait for its completion.
     ///
     /// This is a hardware smoke test, not a rendering test. It deliberately
@@ -175,5 +232,32 @@ mod tests {
         assert_eq!(actual, expected);
         assert!(buffer.read(30, 3).is_err());
         assert!(buffer.write(31, &[1, 2]).is_err());
+    }
+
+    #[test]
+    fn blit_encoder_copies_a_checked_shared_buffer_range() {
+        let backend = MetalBackend::new().expect("a Metal device should be available");
+        let mut source = backend
+            .create_shared_buffer(64)
+            .expect("Metal should allocate a source buffer");
+        let destination = backend
+            .create_shared_buffer(64)
+            .expect("Metal should allocate a destination buffer");
+        let expected = b"Metal blit command reached the GPU";
+
+        source
+            .write(5, expected)
+            .expect("the source payload should fit");
+
+        backend
+            .copy_buffer_range(&source, 5, &destination, 11, expected.len())
+            .expect("Metal should execute the buffer-to-buffer blit");
+
+        assert_eq!(
+            destination.read(11, expected.len()).unwrap(),
+            expected
+        );
+        assert!(backend.copy_buffer_range(&source, 63, &destination, 0, 2).is_err());
+    }
     }
 }
