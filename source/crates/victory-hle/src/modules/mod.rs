@@ -48,8 +48,6 @@ use crate::HleModule;
 
 pub(crate) fn all() -> Vec<HleModule> {
     let mut all = vec![
-        #[cfg(windows)]
-        kernel::module(),
         xgameruntime::module(),
         gameinput::module(),
         d3d12x::module(),
@@ -57,6 +55,8 @@ pub(crate) fn all() -> Vec<HleModule> {
         dsp::module(),
         xg::module(),
     ];
+    #[cfg(windows)]
+    all.push(kernel::module());
     #[cfg(windows)]
     all.push(apu::module());
     #[cfg(windows)]
