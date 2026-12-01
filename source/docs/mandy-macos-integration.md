@@ -67,3 +67,28 @@ The upstream project is mostly C/C++/Objective-C++ and has its own build graph. 
 - **F — performance:** report repeatable presented gameplay frame times and memory on each explicitly tested Apple-silicon device.
 
 A Metal smoke test, PE mapper, WinMain marker, or successful story-load transition is not by itself proof of playable gameplay.
+
+## Follow-up source audit: shader toolchain and catalogue
+
+The pinned upstream snapshot also contains:
+
+- `shaders_vk/translator-fork/`: a GPL-3.0-or-later fork of Leonida's RDNA2-to-SPIR-V translator, with its own `ORIGIN.md` describing the copied base revision and added translation flags.
+- `shaderc_msl/tools/shaderc_msl.py`: an offline recipe that applies SPIR-V rewrites, runs SPIRV-Cross to emit MSL 3.1, invokes Apple's Metal compiler, and writes content-addressed metallibs plus manifest rows.
+- `shaderc_msl/include/gta6rt_shaderc_msl/catalog.h` and `shaderc_msl/src/catalog.cpp`: a manifest/catalogue contract used by the Metal backend to resolve shader names, metallib paths, descriptor tables, push buffers and specialized mesh/compute routes.
+- `metal/` and `d3d12_metal/`: the actual Metal device/backend and D3D12-facing adapter. Their `ORIGIN.md` files distinguish copied, compiled-by-path, reimplemented and original code.
+
+The upstream's reported corpus is about 29,000 Metal shaders. Its shader status notes show that correctness work remains substantial: stencil-plane handling, shader translation edge cases, mesh paths, descriptor binding, synchronization, and visual artifacts are active areas. These are upstream reports, not results reproduced in this repository.
+
+### Work completed in this repository after the first audit
+
+- Added `victory_shader::msl_catalog`, a Rust reader for the upstream shader manifest's common v2/v3 columns. It parses shader identity, stage, entry kind, relative metallib path, push-buffer slot, descriptor-table mappings, vertex-as-kernel flag, translation passes, descriptor arrays, mesh route, and the extended compute exchange-buffer fields.
+- Added synthetic tests for comment/header handling, names beginning with `#`, relative roots, descriptor mappings, mesh route metadata, compute exchange-buffer metadata, and malformed rows.
+- This is catalogue metadata support only. It does **not** translate GFX10 to SPIR-V, compile MSL, load a metallib into Metal, or execute a D3D12.X pipeline. The parser is not yet wired into `victory-gpu`.
+
+### Next implementation steps
+
+1. Add a GFX10-to-SPIR-V translation stage using the pinned translator as a behavioural/reference source. Keep its provenance and licence with any code actually copied; do not copy generated title shader corpora.
+2. Port the SPIR-V pre-pass and shader recipe contract, including binding-set rewriting, MSL version, argument-buffer policy, and recipe/toolchain fingerprints.
+3. Add a macOS-only metallib builder using the installed SPIRV-Cross and Apple Metal tools; make missing tools a clear, tested error and never silently substitute DXIL.
+4. Connect the catalogue to a Metal pipeline cache with cache keys covering SPIR-V bytes, translator revision, pre-pass recipe, SPIRV-Cross version, Metal compiler version, device and OS compatibility.
+5. Only then implement D3D12.X pipeline creation against the resulting Metal libraries and add synthetic render/compute conformance tests.
