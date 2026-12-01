@@ -21,6 +21,7 @@ mod sp3;
 pub use fields::{Cache, Dpp, Fields, NULL, Operand, Sdwa, Valu};
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 use crate::ShaderError;
 
@@ -108,6 +109,53 @@ pub fn decode(code: &[u8]) -> Result<Vec<Instruction>, ShaderError> {
         return Err(isa(w[1].offset, "a branch lands inside an instruction"));
     }
     Ok(list)
+}
+
+/// Formats a contiguous synthetic GFX10 program for Mandy-MacOS's
+/// `shader_ir.parse_file` input format.
+///
+/// The upstream parser advances its program counter using the exact encoding
+/// annotation on each tab-indented instruction. This formatter therefore
+/// preserves the original bytes rather than trying to reconstruct encodings
+/// from printed operands. It rejects unknown opcodes and any code/data gaps:
+/// `decode` follows reachable control flow and is not a linear disassembler.
+///
+/// This is only a disassembly-format adapter. It does not translate the
+/// instructions to SPIR-V or establish that the upstream translator supports
+/// every operand spelling emitted by `Instruction::text`.
+pub fn format_mandy_disassembly(code: &[u8], wave64: bool) -> Result<String, ShaderError> {
+    let instructions = decode(code)?;
+    let mut next = 0usize;
+    let mut output = format!("; native_program code 0x0..0x{:x}\\n", code.len());
+
+    for instruction in instructions {
+        if instruction.offset != next {
+            return Err(isa(next, "Mandy disassembly requires contiguous instruction bytes"));
+        }
+        if instruction.name().is_none() {
+            return Err(isa(instruction.offset, "Mandy disassembly cannot format an unknown opcode"));
+        }
+        let end = instruction.offset + instruction.words.len() * 4;
+        let encoding = code
+            .get(instruction.offset..end)
+            .ok_or(isa(instruction.offset, "instruction encoding exceeds program bytes"))?;
+
+        write!(output, "\\t{} ; encoding: [", instruction.text(wave64))
+            .expect("writing to a String cannot fail");
+        for (index, byte) in encoding.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            write!(output, "0x{byte:02x}").expect("writing to a String cannot fail");
+        }
+        output.push_str("]\\n");
+        next = end;
+    }
+
+    if next != code.len() {
+        return Err(isa(next, "Mandy disassembly refuses trailing data or unreachable code"));
+    }
+    Ok(output)
 }
 
 /// Where execution goes after an instruction.
@@ -499,6 +547,21 @@ mod tests {
                 (24, "s_setpc_b64"),
             ]
         );
+    }
+
+    #[test]
+    fn formats_mandy_disassembly_with_original_instruction_bytes() {
+        let code = bytes(&[S_ENDPGM]);
+        assert_eq!(
+            format_mandy_disassembly(&code, false).unwrap(),
+            "; native_program code 0x0..0x4\\n\\ts_endpgm ; encoding: [0x00, 0x00, 0x81, 0xbf]\\n"
+        );
+    }
+
+    #[test]
+    fn refuses_mandy_disassembly_when_decode_skips_data() {
+        let code = bytes(&[S_ENDPGM, 0x1234_5678]);
+        assert!(format_mandy_disassembly(&code, false).is_err());
     }
 
     #[test]
