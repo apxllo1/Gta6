@@ -45,7 +45,7 @@ on one M4 Pro, while the x86-64 host runs under Rosetta 2; its FEX-based ARM64
 path is reported to reach WinMain only. This is useful prior art, not a working
 drop-in for ViceRecomp. See the [Mandy-MacOS integration notes](source/docs/mandy-macos-integration.md)
 for the measured claims, architecture mapping, licence notes and integration gates.
-The submodule is not built by our workspace or CI and contains no game payload.
+The submodule is not built by our workspace or CI and contains no game payload. We have begun a native Rust integration with `victory-shader::msl_catalog`, which reads the upstream SPIR-V-to-MSL shader manifest format; it is metadata support only, not a GFX10 translator or Metal pipeline loader.
 
 ## my PC
 
