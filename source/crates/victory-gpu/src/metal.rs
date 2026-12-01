@@ -1,22 +1,93 @@
-//! Native macOS Metal device and command-queue bring-up.
+//! Native macOS Metal device, queue, and shared-buffer bring-up.
 //!
-//! This is deliberately a small first milestone: it proves that the process can
-//! acquire the system Metal device and submit work to its command queue. It is
-//! not yet a renderer and does not execute D3D12.X command lists.
+//! This is an incremental backend milestone. It proves that the process can
+//! acquire the system Metal device, allocate CPU-visible GPU memory, and submit
+//! work to its command queue. It is not yet a renderer and does not execute
+//! D3D12.X command lists.
 
-use anyhow::{Context, Result, anyhow};
+use std::ptr;
+
+use anyhow::{Context, Result, anyhow, bail};
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {}
 
 use objc2_metal::{
-    MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue, MTLCreateSystemDefaultDevice,
-    MTLDevice,
+    MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue,
+    MTLCreateSystemDefaultDevice, MTLDevice, MTLResourceOptions,
 };
+
+/// A retained CPU-visible Metal buffer.
+///
+/// The shared storage mode is supported on Apple silicon and allows the CPU
+/// and GPU to access the same allocation. Synchronization is still the caller's
+/// responsibility when the GPU is using the buffer.
+pub struct MetalBuffer {
+    raw: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn MTLBuffer>>,
+    length: usize,
+}
+
+impl MetalBuffer {
+    /// Buffer size in bytes.
+    pub fn len(&self) -> usize {
+        self.length
+    }
+
+    /// Whether this buffer has no bytes.
+    pub fn is_empty(&self) -> bool {
+        self.length == 0
+    }
+
+    fn checked_range(&self, offset: usize, length: usize) -> Result<()> {
+        let end = offset
+            .checked_add(length)
+            .ok_or_else(|| anyhow!("Metal buffer range overflow"))?;
+        if end > self.length {
+            bail!(
+                "Metal buffer range {offset}..{end} exceeds its {}-byte allocation",
+                self.length
+            );
+        }
+        Ok(())
+    }
+
+    /// Copy bytes into CPU-visible shared storage.
+    pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<()> {
+        self.checked_range(offset, bytes.len())?;
+        if bytes.is_empty() {
+            return Ok(());
+        }
+
+        let destination = self.raw.contents().as_ptr().cast::<u8>();
+        // SAFETY: checked_range proves the destination range is within this
+        // live Metal buffer, and the source is valid for bytes.len() bytes.
+        unsafe {
+            ptr::copy_nonoverlapping(bytes.as_ptr(), destination.add(offset), bytes.len());
+        }
+        Ok(())
+    }
+
+    /// Copy bytes out of CPU-visible shared storage.
+    pub fn read(&self, offset: usize, length: usize) -> Result<Vec<u8>> {
+        self.checked_range(offset, length)?;
+        let mut bytes = vec![0; length];
+        if length == 0 {
+            return Ok(bytes);
+        }
+
+        let source = self.raw.contents().as_ptr().cast::<u8>();
+        // SAFETY: checked_range proves the source range is within this live
+        // Metal buffer, and the destination Vec has length bytes.
+        unsafe {
+            ptr::copy_nonoverlapping(source.add(offset), bytes.as_mut_ptr(), length);
+        }
+        Ok(bytes)
+    }
+}
 
 /// A retained native Metal device and its direct command queue.
 pub struct MetalBackend {
-    // Keep the device alive for at least as long as its queue.
-    _device: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn MTLDevice>>,
+    // Keep the device alive for at least as long as its queue and resources.
+    device: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn MTLDevice>>,
     queue: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn MTLCommandQueue>>,
 }
 
@@ -29,10 +100,19 @@ impl MetalBackend {
             .newCommandQueue()
             .context("Metal could not create a command queue")?;
 
-        Ok(Self {
-            _device: device,
-            queue,
-        })
+        Ok(Self { device, queue })
+    }
+
+    /// Allocate CPU-visible shared storage for a GPU buffer.
+    pub fn create_shared_buffer(&self, length: usize) -> Result<MetalBuffer> {
+        if length == 0 {
+            bail!("Metal buffer length must be greater than zero");
+        }
+        let raw = self
+            .device
+            .newBufferWithLength_options(length, MTLResourceOptions::StorageModeShared)
+            .context("Metal could not allocate a shared buffer")?;
+        Ok(MetalBuffer { raw, length })
     }
 
     /// Submit an empty command buffer and wait for its completion.
@@ -75,5 +155,25 @@ mod tests {
     #[test]
     fn default_device_accepts_a_completed_command_buffer() {
         smoke_test().expect("a macOS Metal device should accept an empty command buffer");
+    }
+
+    #[test]
+    fn shared_buffer_round_trips_cpu_visible_bytes() {
+        let backend = MetalBackend::new().expect("a Metal device should be available");
+        let buffer = backend
+            .create_shared_buffer(32)
+            .expect("Metal should allocate a small shared buffer");
+        let expected = [0x47, 0x54, 0x41, 0x36, 0x2d, 0x6d, 0x65, 0x74, 0x61, 0x6c];
+
+        buffer
+            .write(7, &expected)
+            .expect("the in-range shared-buffer write should succeed");
+        let actual = buffer
+            .read(7, expected.len())
+            .expect("the in-range shared-buffer read should succeed");
+
+        assert_eq!(actual, expected);
+        assert!(buffer.read(30, 3).is_err());
+        assert!(buffer.write(31, &[1, 2]).is_err());
     }
 }
