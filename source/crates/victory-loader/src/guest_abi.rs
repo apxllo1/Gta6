@@ -1,9 +1,10 @@
 //! Data-only model of the scalar Windows x64 guest call layout.
 //!
-//! This does not emit a trampoline, execute a call, preserve a CPU context, or
-//! translate pointers. It is deliberately limited to scalar integer and f64
-//! arguments so the positional register and stack rules can be tested before
-//! an executable ARM64 bridge exists.
+//! This does not emit a trampoline, execute a call, capture a live CPU
+//! context, or translate pointers. It is deliberately limited to scalar
+//! integer and f64 arguments for call marshalling; register preservation and
+//! call transitions are represented as ordinary data for tests before an
+//! executable ARM64 bridge exists.
 
 use anyhow::{Context, Result, ensure};
 
