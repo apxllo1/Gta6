@@ -257,8 +257,11 @@ impl GuestStackLayout {
             )
         };
         if frame.stack_argument_count > 0 {
+            let final_argument_bytes = (frame.stack_argument_count - 1)
+                .checked_mul(STACK_SLOT_BYTES)
+                .context("guest final stack argument offset overflows")?;
             let final_offset = HOME_SPACE_BYTES
-                .checked_add((frame.stack_argument_count - 1) * STACK_SLOT_BYTES)
+                .checked_add(final_argument_bytes)
                 .context("guest final stack argument offset overflows")?;
             caller_rsp
                 .checked_add(final_offset as u64)
