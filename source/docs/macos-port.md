@@ -29,6 +29,23 @@ The CPU test lowers a synthetic x86-64 function containing `mov`, `add`,
 silicon. It doesn't load user-provided code into the JIT. It covers one
 register and no guest memory, stack, flags, function calls or interop.
 
+### Portable import-binding primitive
+
+`GuestImage::bind_imports` is now available on non-Windows hosts. It asks the
+existing `ImportResolver` for regular and delay-load imports, writes only
+resolved host bridge addresses into checked 8-byte IAT slots, and reports
+missing symbols with their DLL names. It validates all resolved slots before
+writing any of them, including rejecting duplicate, misaligned, out-of-range,
+and null-address results. Synthetic tests cover HLE/host/title provenance,
+delay-load entries, unresolved imports, and no-partial-write behavior.
+
+This is a loader primitive, not a complete module loader: unresolved entries
+are deliberately left untouched, and callers must not start an image while
+the report contains missing imports. It does not create executable memory,
+generate missing-import thunks, apply macOS calling-convention bridges, run
+TLS callbacks, or invoke an entry point. The current command-line mapper does
+not call this API yet.
+
 ## From loader to gameplay
 
 1. Run a synthetic x86-64 guest through an arm64 execution backend. Cover
