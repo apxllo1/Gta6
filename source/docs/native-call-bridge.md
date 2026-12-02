@@ -120,12 +120,20 @@ synthetic call lifecycle. It can represent entering a callee by changing the
 modeled RIP/RSP, then represent returning by restoring nonvolatile registers,
 the caller RSP, and the recorded continuation address. A test confirms that
 volatile RAX/XMM0 return values survive this modeled return. This transition
-does not write a return address to guest memory or execute instructions.
+does not execute instructions.
+
+GuestStack adds a bounded, zero-filled guest stack byte buffer. It writes a
+marshalled outgoing frame at the caller RSP, writes the synthetic return
+address at caller RSP minus eight, and moves its modeled RSP to callee entry.
+Its return operation reads that address and advances RSP by eight. Bounds,
+alignment, and underflow checks are covered by synthetic tests. It is a single
+stack region, not a process-wide address space, and it has no guard pages,
+permissions, executable memory, or integration with a CPU dispatcher.
 
 This remains a deliberately incomplete Windows x64 ABI model. It does not
 model f32 argument classification, vectors or aggregates as arguments/results,
 variadic metadata, actual RSP setup, writing a return address, executing a
-callee, guest pointers, callbacks, or ARM64 host adaptation. The stack-layout, register-state, and call-transition types manipulate data
-only; they do not allocate or access guest memory, capture a live CPU context,
-or execute guest calls. No executable code is generated and no host function
-is called.
+callee, guest pointers, callbacks, or ARM64 host adaptation. The register-state and call-transition types manipulate data only and do not
+capture a live CPU context or execute guest calls. GuestStack owns one bounded
+byte buffer, but it is not integrated with GuestImage or a process-wide guest
+address space. No executable code is generated and no host function is called.
