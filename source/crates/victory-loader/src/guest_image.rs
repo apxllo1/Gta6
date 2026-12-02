@@ -185,7 +185,10 @@ impl GuestImage {
     /// writable-executable sections are rejected by GuestAddressSpace.
     /// This copies bytes; it does not share the image's backing allocation.
     pub fn map_into(&self, address_space: &mut GuestAddressSpace) -> Result<()> {
-        address_space.map_bytes(
+        // Stage mappings on a clone so a conflict in a later section cannot
+        // leave only the headers or a subset of sections mapped.
+        let mut staged = address_space.clone();
+        staged.map_bytes(
             self.base,
             self.bytes[..self.headers_size].to_vec(),
             GuestMemoryPermissions::READ_ONLY,
@@ -212,12 +215,13 @@ impl GuestImage {
                 write: flags & IMAGE_SCN_MEM_WRITE != 0,
                 execute: flags & IMAGE_SCN_MEM_EXECUTE != 0,
             };
-            address_space.map_bytes(
+            staged.map_bytes(
                 self.base.checked_add(section.rva as u64).context("section guest base overflows")?,
                 self.bytes[start..end].to_vec(),
                 permissions,
             ).with_context(|| format!("mapping guest section '{}'", section.name))?;
         }
+        *address_space = staged;
         Ok(())
     }
 
