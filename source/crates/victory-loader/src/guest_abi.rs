@@ -411,12 +411,12 @@ impl Default for GuestRegisterState {
 
 /// Windows x64 nonvolatile registers that a callee must preserve.
 ///
-/// The GPR order is RBX, RBP, RSI, RDI, RSP, R12-R15. XMM6-XMM15 are
+/// The GPR order is RBX, RBP, RSI, RDI, RSP, and R12-R15. XMM6-XMM15 are
 /// nonvolatile across Windows x64 calls. Only the low 128 bits are represented
 /// because this model does not include AVX upper-vector state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestNonVolatileSnapshot {
-    pub gpr: [u64; 8],
+    pub gpr: [u64; 9],
     pub xmm: [[u8; 16]; 10],
 }
 
@@ -432,8 +432,9 @@ impl GuestRegisterState {
             GuestGpr::R12 as usize,
             GuestGpr::R13 as usize,
             GuestGpr::R14 as usize,
+            GuestGpr::R15 as usize,
         ];
-        let mut gpr = [0; 8];
+        let mut gpr = [0; 9];
         for (saved, index) in gpr.iter_mut().zip(gpr_indices) {
             *saved = self.gpr[index];
         }
@@ -499,6 +500,7 @@ mod preservation_tests {
             GuestGpr::R12,
             GuestGpr::R13,
             GuestGpr::R14,
+            GuestGpr::R15,
         ] {
             assert_eq!(
                 after_call.gpr[register as usize],
