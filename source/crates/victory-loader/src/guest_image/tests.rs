@@ -215,3 +215,37 @@ fn rejects_guest_addresses_outside_the_mapped_image() {
     assert!(image.read_guest(u64::MAX, 1).is_err());
     assert!(image.write_guest(u64::MAX, &[1]).is_err());
 }
+
+
+#[test]
+fn maps_image_sections_into_shared_address_space_with_pe_permissions() {
+    let image = GuestImage::map(&fixture(), None).unwrap();
+    let mut space = GuestAddressSpace::new();
+    image.map_into(&mut space).unwrap();
+
+    assert_eq!(space.region_count(), 3);
+    assert_eq!(space.read(PREFERRED, 2).unwrap(), b"MZ");
+    assert_eq!(space.read(PREFERRED + 0x1000, 1).unwrap(), &[0xc3]);
+    assert!(space.write(PREFERRED + 0x1000, &[0x90]).is_err());
+    assert_eq!(space.permissions_at(PREFERRED + 0x1000), Some(GuestMemoryPermissions::READ_EXECUTE));
+    assert_eq!(space.permissions_at(PREFERRED + 0x2000), Some(GuestMemoryPermissions::READ_WRITE));
+    space.write(PREFERRED + 0x2000, &[0x5a]).unwrap();
+    assert_eq!(space.read(PREFERRED + 0x2000, 1).unwrap(), &[0x5a]);
+    assert!(space.read(PREFERRED + 0x1800, 1).is_err(), "image gaps stay unmapped");
+}
+
+#[test]
+fn image_mapping_into_address_space_is_atomic_on_conflict_or_wx_section() {
+    let image = GuestImage::map(&fixture(), None).unwrap();
+    let mut occupied = GuestAddressSpace::new();
+    occupied.map_zeroed(0x9000, 0x100, GuestMemoryPermissions::READ_WRITE).unwrap();
+    assert!(image.map_into(&mut occupied).is_err());
+    assert_eq!(occupied.region_count(), 1, "failed mapping must not leave partial image regions");
+
+    let mut wx_fixture = fixture();
+    put32(&mut wx_fixture, SECTION + 36, 0xe000_0020);
+    let wx_image = GuestImage::map(&wx_fixture, None).unwrap();
+    let mut empty = GuestAddressSpace::new();
+    assert!(wx_image.map_into(&mut empty).is_err());
+    assert_eq!(empty.region_count(), 0, "writable-executable section is rejected atomically");
+}
