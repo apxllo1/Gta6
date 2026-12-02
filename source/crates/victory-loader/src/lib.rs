@@ -28,6 +28,7 @@ mod crash;
 #[cfg(windows)]
 pub mod descriptor_sites;
 pub mod frame_rate;
+pub mod guest_abi;
 pub mod guest_cpu;
 pub mod guest_image;
 pub mod prepare;
