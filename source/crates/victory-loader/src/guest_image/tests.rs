@@ -252,6 +252,55 @@ fn image_mapping_into_address_space_is_atomic_on_conflict_or_wx_section() {
 
 
 #[test]
+fn syncs_post_mapping_import_binding_into_shared_address_space() {
+    let mut image = GuestImage::map(&fixture(), None).unwrap();
+    image.info.imports = vec![victory_pe::ImportModule {
+        dll: "runtime.dll".into(),
+        entries: vec![named_import("hle", 0x1010)],
+    }];
+
+    let mut space = GuestAddressSpace::new();
+    image.map_into(&mut space).unwrap();
+    assert_eq!(space.read(PREFERRED + 0x1010, 8).unwrap(), &[0; 8]);
+
+    let report = image.bind_imports(&TestResolver).unwrap();
+    assert_eq!(report.hle, 1);
+    // Binding patches the image's private source buffer; sync_into publishes
+    // that loader-side change even though .text is guest read/execute only.
+    image.sync_into(&mut space).unwrap();
+    assert_eq!(
+        u64::from_le_bytes(space.read(PREFERRED + 0x1010, 8).unwrap().try_into().unwrap()),
+        0x1111
+    );
+    assert_eq!(space.permissions_at(PREFERRED + 0x1010), Some(GuestMemoryPermissions::READ_EXECUTE));
+}
+
+#[test]
+fn failed_image_sync_is_atomic_when_a_region_does_not_match() {
+    let mut image = GuestImage::map(&fixture(), None).unwrap();
+    let mut space = GuestAddressSpace::new();
+    space.map_bytes(
+        PREFERRED,
+        image.bytes[..image.headers_size].to_vec(),
+        GuestMemoryPermissions::READ_ONLY,
+    ).unwrap();
+    // Deliberately map a truncated .text region. Header replacement is staged
+    // first, but the later section mismatch must discard the whole update.
+    space.map_zeroed(
+        PREFERRED + 0x1000,
+        0x40,
+        GuestMemoryPermissions::READ_EXECUTE,
+    ).unwrap();
+
+    image.bytes[0] = b'Z';
+    image.bytes[0x1000] = 0x90;
+    assert!(image.sync_into(&mut space).is_err());
+    assert_eq!(space.read(PREFERRED, 2).unwrap(), b"MZ");
+    assert_eq!(space.read(PREFERRED + 0x1000, 1).unwrap(), &[0; 1]);
+    assert_eq!(space.region_count(), 2);
+}
+
+#[test]
 fn image_and_stack_can_share_one_guest_address_space() {
     let image = GuestImage::map(&fixture(), None).unwrap();
     let mut stack = crate::guest_abi::GuestStack::new(0x7000_0000, 0x1000).unwrap();
