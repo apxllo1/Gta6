@@ -284,16 +284,16 @@ fn failed_image_sync_is_atomic_when_a_region_does_not_match() {
         image.bytes[..image.headers_size].to_vec(),
         GuestMemoryPermissions::READ_ONLY,
     ).unwrap();
-    // Deliberately map a truncated .text region. Header replacement is staged
-    // first, but the later section mismatch must discard the whole update.
+    // Deliberately map a truncated .text region. Header patching is staged
+    // first, but the later range failure must discard the whole update.
     space.map_zeroed(
         PREFERRED + 0x1000,
         0x40,
         GuestMemoryPermissions::READ_EXECUTE,
     ).unwrap();
 
-    image.bytes[0] = b'Z';
-    image.bytes[0x1000] = 0x90;
+    image.write_guest(PREFERRED, b"Z").unwrap();
+    image.write_guest(PREFERRED + 0x1000, &[0x90]).unwrap();
     assert!(image.sync_into(&mut space).is_err());
     assert_eq!(space.read(PREFERRED, 2).unwrap(), b"MZ");
     assert_eq!(space.read(PREFERRED + 0x1000, 1).unwrap(), &[0; 1]);
