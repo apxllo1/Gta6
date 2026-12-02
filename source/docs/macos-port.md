@@ -61,3 +61,10 @@ not call this API yet.
    repeatable busy scene after warm-up, logging CPU/GPU frame times, presented
    frame intervals, and slow frames. The 60 FPS budget is **16.67 ms per frame**;
    changing the title's FPS cap does not establish that this budget is met.
+## Native import-call ABI boundary
+
+The requirements for calling imported APIs from translated guest code are
+specified in [native-call-bridge.md](native-call-bridge.md). In particular,
+IAT addresses must be guest-callable targets; a raw ARM64 host function pointer
+is not an x86-64-to-ARM64 ABI bridge. No such trampoline or callback dispatcher
+is implemented yet.
