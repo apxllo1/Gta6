@@ -92,6 +92,27 @@ impl GuestAddressSpace {
         Ok(())
     }
 
+    /// Replace an entire mapped region as a loader-side synchronization operation.
+    ///
+    /// Unlike guest writes, this does not require guest write permission. The
+    /// exact base, byte length, and permissions must match, so callers cannot
+    /// use it to resize a region or alter its access policy.
+    pub(crate) fn replace_mapped_region_bytes(
+        &mut self,
+        base: u64,
+        bytes: &[u8],
+        permissions: GuestMemoryPermissions,
+    ) -> Result<()> {
+        let index = self.regions.partition_point(|region| region.base < base);
+        ensure!(index < self.regions.len(), "guest region at {base:#x} is not mapped");
+        let region = &mut self.regions[index];
+        ensure!(region.base == base, "guest region at {base:#x} is not mapped at an exact base");
+        ensure!(region.bytes.len() == bytes.len(), "mapped guest region at {base:#x} has a different size");
+        ensure!(region.permissions == permissions, "mapped guest region at {base:#x} has different permissions");
+        region.bytes.copy_from_slice(bytes);
+        Ok(())
+    }
+
     pub fn region_count(&self) -> usize { self.regions.len() }
 
     pub fn permissions_at(&self, address: u64) -> Option<GuestMemoryPermissions> {
