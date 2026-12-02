@@ -173,14 +173,14 @@ space unchanged. Synthetic tests cover the fixture's executable .text section,
 writable .bss section, inaccessible gaps, and atomic rejection.
 
 This is a copy into the address space, not shared backing storage. Import
-binding and existing GuestImage read/write methods still operate on the
-GuestImage's own buffer. Callers may bind imports before map_into, or call
-GuestImage::sync_into after later loader-side patches. sync_into requires every
-image region to have already been mapped at the exact base, size, and
-PE-derived permissions; it stages all replacements atomically and can update
-read-only guest regions because it is a host-side loader operation, not a guest
-write. The execute permission remains metadata only and does not execute code
-or change host page protections.
+binding and GuestImage::write_guest still operate on the GuestImage's own
+buffer and record dirty byte ranges. Callers may bind imports before map_into,
+or call GuestImage::sync_into after later loader-side patches. sync_into copies
+only those dirty ranges, preserving unrelated guest-memory changes. Each range
+must fit inside one already-mapped region; updates are staged atomically and
+can patch read-only guest regions because this is a host-side loader operation,
+not a guest write. The execute permission remains metadata only and does not
+execute code or change host page protections.
 
 
 ### Shared image-and-stack address space
