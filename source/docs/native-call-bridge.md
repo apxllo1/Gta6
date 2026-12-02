@@ -177,3 +177,14 @@ binding and existing GuestImage read/write methods still operate on the
 GuestImage's own buffer; callers must map the image after any required data
 patches. The execute permission remains metadata only and does not execute
 code or change host page protections.
+
+
+### Shared image-and-stack address space
+
+GuestStack exposes read-only and mutable borrows of its backing
+GuestAddressSpace. A caller can therefore map a GuestImage into the stack's
+existing address space rather than creating a second one. The synthetic
+integration test maps the image's header/.text/.bss regions beside the stack,
+then writes a call frame whose return address points at the image entry RVA.
+The GuestImage still retains its own source buffer; map_into copies the current
+bytes and later changes to that source buffer are not automatically synchronized.
