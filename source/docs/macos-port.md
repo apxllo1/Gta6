@@ -68,3 +68,12 @@ specified in [native-call-bridge.md](native-call-bridge.md). In particular,
 IAT addresses must be guest-callable targets; a raw ARM64 host function pointer
 is not an x86-64-to-ARM64 ABI bridge. No such trampoline or callback dispatcher
 is implemented yet.
+
+### Data-only scalar guest-call layout
+
+`victory-loader::guest_abi` now has a tested Windows x64 scalar argument
+layout model: positional integer and f64 registers, the 32-byte home area,
+stack arguments after position four, and 16-byte outgoing stack-allocation
+rounding. It is only a data structure for ABI tests; it does not call host
+functions, execute guest calls, or provide an ARM64 bridge. See
+[native-call-bridge.md](native-call-bridge.md) for its exact limits.
