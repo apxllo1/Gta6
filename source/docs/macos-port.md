@@ -77,3 +77,13 @@ stack arguments after position four, and 16-byte outgoing stack-allocation
 rounding. It is only a data structure for ABI tests; it does not call host
 functions, execute guest calls, or provide an ARM64 bridge. See
 [native-call-bridge.md](native-call-bridge.md) for its exact limits.
+
+### Checked guest-image memory access
+
+`GuestImage::read_guest` and `write_guest` now translate a guest virtual
+address into the mapped image buffer only after checking the base, offset,
+length overflow, and end boundary. Synthetic tests cover valid reads/writes,
+zero-length access at the end, and out-of-range addresses. This is not yet a
+process-wide guest address space: it has no region allocator, guard pages,
+per-section read/write/execute permissions, or pointer relocation outside the
+image. The backing buffer remains ordinary non-executable data.
