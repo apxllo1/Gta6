@@ -92,24 +92,17 @@ impl GuestAddressSpace {
         Ok(())
     }
 
-    /// Replace an entire mapped region as a loader-side synchronization operation.
+    /// Apply a loader-side patch to bytes inside one mapped region.
     ///
-    /// Unlike guest writes, this does not require guest write permission. The
-    /// exact base, byte length, and permissions must match, so callers cannot
-    /// use it to resize a region or alter its access policy.
-    pub(crate) fn replace_mapped_region_bytes(
-        &mut self,
-        base: u64,
-        bytes: &[u8],
-        permissions: GuestMemoryPermissions,
-    ) -> Result<()> {
-        let index = self.regions.partition_point(|region| region.base < base);
-        ensure!(index < self.regions.len(), "guest region at {base:#x} is not mapped");
+    /// This intentionally bypasses guest write permission, but cannot cross a
+    /// region boundary or touch unmapped memory. It is crate-private so normal
+    /// guest writes continue to use the permission-checked write method.
+    pub(crate) fn replace_mapped_bytes(&mut self, address: u64, bytes: &[u8]) -> Result<()> {
+        let index = self.find_region_index(address, bytes.len())?;
         let region = &mut self.regions[index];
-        ensure!(region.base == base, "guest region at {base:#x} is not mapped at an exact base");
-        ensure!(region.bytes.len() == bytes.len(), "mapped guest region at {base:#x} has a different size");
-        ensure!(region.permissions == permissions, "mapped guest region at {base:#x} has different permissions");
-        region.bytes.copy_from_slice(bytes);
+        let offset = usize::try_from(address - region.base).context("guest memory offset exceeds host width")?;
+        let end = offset.checked_add(bytes.len()).context("guest memory range overflows")?;
+        region.bytes[offset..end].copy_from_slice(bytes);
         Ok(())
     }
 
