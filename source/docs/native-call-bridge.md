@@ -87,3 +87,24 @@ single-register guest_cpu::lower_leaf test is not evidence of call ABI support.
 - no ARM64 import trampoline, guest callback dispatcher, or general guest
   function-call ABI is implemented;
 - the game title is not runnable through this path.
+
+## Implemented data-only milestone
+
+`victory-loader::guest_abi::marshal_windows_x64` now models a deliberately
+narrow scalar subset without executing a call:
+
+- the first four argument positions use RCX/RDX/R8/R9 for integer values or
+  XMM0-XMM3 for f64 bit patterns, preserving each argument's original slot;
+- arguments in positions five and later use eight-byte little-endian slots
+  after the 32-byte home area;
+- the outgoing allocation is rounded to a 16-byte multiple;
+- the accepted argument list is capped at 64 values.
+
+Four unit tests cover mixed integer/f64 positions, stack arguments, stack
+allocation alignment, and rejection beyond the argument cap. This is not a
+complete Windows x64 ABI implementation: it does not model f32, vectors,
+aggregates, variadic metadata, return values, actual RSP/return-address setup,
+register preservation, guest pointers, callbacks, or ARM64 host adaptation.
+No executable code is generated and no host function is called. The next
+step is a typed return/register-state model and validation of guest stack
+layout, still using synthetic data only.
