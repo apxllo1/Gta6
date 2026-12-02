@@ -115,10 +115,17 @@ restoration changes only that preserved subset, leaving volatile registers,
 RIP, and RFLAGS untouched. Two tests exercise restoration and confirm volatile
 state is not overwritten. AVX upper-vector state is not represented.
 
+GuestCallTransition combines the stack layout and register snapshot into a
+synthetic call lifecycle. It can represent entering a callee by changing the
+modeled RIP/RSP, then represent returning by restoring nonvolatile registers,
+the caller RSP, and the recorded continuation address. A test confirms that
+volatile RAX/XMM0 return values survive this modeled return. This transition
+does not write a return address to guest memory or execute instructions.
+
 This remains a deliberately incomplete Windows x64 ABI model. It does not
 model f32 argument classification, vectors or aggregates as arguments/results,
 variadic metadata, actual RSP setup, writing a return address, executing a
-callee, guest pointers, callbacks, or ARM64 host adaptation. The stack-layout
-and register-state types manipulate data only; they do not allocate or access
-guest memory, capture a live CPU context, or execute guest calls. No executable
-code is generated and no host function is called.
+callee, guest pointers, callbacks, or ARM64 host adaptation. The stack-layout, register-state, and call-transition types manipulate data
+only; they do not allocate or access guest memory, capture a live CPU context,
+or execute guest calls. No executable code is generated and no host function
+is called.
