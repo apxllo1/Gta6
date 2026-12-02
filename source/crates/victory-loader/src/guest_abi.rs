@@ -458,6 +458,7 @@ impl GuestRegisterState {
             GuestGpr::R12 as usize,
             GuestGpr::R13 as usize,
             GuestGpr::R14 as usize,
+            GuestGpr::R15 as usize,
         ];
         for (index, saved) in gpr_indices.into_iter().zip(snapshot.gpr) {
             self.gpr[index] = saved;
