@@ -649,3 +649,188 @@ mod call_transition_tests {
         assert!(GuestCallTransition::begin(&caller, &frame, 0x40_000, 0x30_000).is_err());
     }
 }
+
+
+/// Bounded guest stack memory for synthetic Windows x64 call tests.
+///
+/// The stack grows toward lower addresses. Its initial RSP is the aligned
+/// upper bound. This is an owned byte buffer, not a process-wide guest address
+/// space and not executable memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestStack {
+    base: u64,
+    bytes: Vec<u8>,
+    rsp: u64,
+}
+
+impl GuestStack {
+    /// Allocate a zero-filled guest stack whose base and upper bound are
+    /// 16-byte aligned.
+    pub fn new(base: u64, size: usize) -> Result<Self> {
+        ensure!(size > 0, "guest stack size must be nonzero");
+        ensure!(
+            base % STACK_ALIGNMENT as u64 == 0,
+            "guest stack base must be 16-byte aligned"
+        );
+        let size_u64 = u64::try_from(size).context("guest stack size exceeds address width")?;
+        let top = base
+            .checked_add(size_u64)
+            .context("guest stack upper bound overflows")?;
+        ensure!(
+            top % STACK_ALIGNMENT as u64 == 0,
+            "guest stack upper bound must be 16-byte aligned"
+        );
+
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size)
+            .context("allocating guest stack memory")?;
+        bytes.resize(size, 0);
+        Ok(Self {
+            base,
+            bytes,
+            rsp: top,
+        })
+    }
+
+    pub fn base(&self) -> u64 {
+        self.base
+    }
+
+    pub fn top(&self) -> u64 {
+        self.base + self.bytes.len() as u64
+    }
+
+    pub fn rsp(&self) -> u64 {
+        self.rsp
+    }
+
+    fn guest_range(&self, address: u64, length: usize) -> Result<std::ops::Range<usize>> {
+        ensure!(address >= self.base, "guest stack address is below its base");
+        let offset = usize::try_from(address - self.base)
+            .context("guest stack offset exceeds host address width")?;
+        let end = offset
+            .checked_add(length)
+            .context("guest stack access length overflows")?;
+        ensure!(
+            end <= self.bytes.len(),
+            "guest stack access exceeds its upper bound"
+        );
+        Ok(offset..end)
+    }
+
+    pub fn read_guest(&self, address: u64, length: usize) -> Result<&[u8]> {
+        let range = self.guest_range(address, length)?;
+        Ok(&self.bytes[range])
+    }
+
+    pub fn write_guest(&mut self, address: u64, data: &[u8]) -> Result<()> {
+        let range = self.guest_range(address, data.len())?;
+        self.bytes[range].copy_from_slice(data);
+        Ok(())
+    }
+
+    /// Reserve an outgoing call area, write its arguments and return address,
+    /// and move RSP to the modeled callee-entry position.
+    ///
+    /// The caller's current RSP must be 16-byte aligned. The call frame is
+    /// written at the caller RSP after reserving its outgoing area; CALL's
+    /// return address is written eight bytes below that. On success, RSP is
+    /// the callee-entry RSP (eight modulo sixteen).
+    pub fn push_call(
+        &mut self,
+        frame: &GuestCallFrame,
+        return_address: u64,
+    ) -> Result<GuestStackLayout> {
+        ensure!(
+            self.rsp % STACK_ALIGNMENT as u64 == 0,
+            "guest caller RSP must be 16-byte aligned before CALL"
+        );
+        let allocation = u64::try_from(frame.stack_allocation_bytes)
+            .context("guest call allocation exceeds address width")?;
+        let caller_rsp = self
+            .rsp
+            .checked_sub(allocation)
+            .context("guest stack underflows while reserving call frame")?;
+        let layout = GuestStackLayout::for_call(caller_rsp, frame)?;
+
+        let frame_range = self.guest_range(caller_rsp, frame.stack_bytes.len())?;
+        let return_range = self.guest_range(layout.return_address_slot, 8)?;
+        self.bytes[frame_range].copy_from_slice(&frame.stack_bytes);
+        self.bytes[return_range].copy_from_slice(&return_address.to_le_bytes());
+        self.rsp = layout.callee_entry_rsp;
+        Ok(layout)
+    }
+
+    /// Read the return address at callee-entry RSP and model the RET pop.
+    pub fn return_from_call(&mut self) -> Result<u64> {
+        let range = self.guest_range(self.rsp, 8)?;
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&self.bytes[range]);
+        let return_address = u64::from_le_bytes(bytes);
+        self.rsp = self
+            .rsp
+            .checked_add(8)
+            .context("guest RSP overflows while returning from call")?;
+        Ok(return_address)
+    }
+}
+
+#[cfg(test)]
+mod guest_stack_tests {
+    use super::*;
+
+    #[test]
+    fn writes_call_frame_and_return_address_into_bounded_guest_stack() {
+        let frame = marshal_windows_x64(&[
+            GuestScalarArg::Integer(1),
+            GuestScalarArg::Integer(2),
+            GuestScalarArg::Integer(3),
+            GuestScalarArg::Integer(4),
+            GuestScalarArg::Integer(5),
+            GuestScalarArg::Integer(6),
+        ])
+        .unwrap();
+        let mut stack = GuestStack::new(0x1000, 0x1000).unwrap();
+        let layout = stack.push_call(&frame, 0xfeed_beef).unwrap();
+
+        assert_eq!(layout.caller_rsp, 0x1fd0);
+        assert_eq!(layout.callee_entry_rsp, 0x1fc8);
+        assert_eq!(stack.rsp(), 0x1fc8);
+        assert_eq!(
+            u64::from_le_bytes(stack.read_guest(0x1fc8, 8).unwrap().try_into().unwrap()),
+            0xfeed_beef
+        );
+        assert_eq!(
+            u64::from_le_bytes(stack.read_guest(0x1ff0, 8).unwrap().try_into().unwrap()),
+            5
+        );
+        assert_eq!(
+            u64::from_le_bytes(stack.read_guest(0x1ff8, 8).unwrap().try_into().unwrap()),
+            6
+        );
+
+        assert_eq!(stack.return_from_call().unwrap(), 0xfeed_beef);
+        assert_eq!(stack.rsp(), 0x1fd0);
+    }
+
+    #[test]
+    fn rejects_stack_underflow_and_out_of_range_memory_access() {
+        let frame = marshal_windows_x64(&[]).unwrap();
+        let mut too_small = GuestStack::new(0x1000, 0x20).unwrap();
+        assert!(too_small.push_call(&frame, 0x1234).is_err());
+
+        let mut stack = GuestStack::new(0x2000, 0x100).unwrap();
+        assert!(stack.read_guest(0x1fff, 1).is_err());
+        assert!(stack.read_guest(0x2100, 1).is_err());
+        assert!(stack.write_guest(0x20ff, &[1, 2]).is_err());
+    }
+
+    #[test]
+    fn requires_aligned_stack_bounds() {
+        assert!(GuestStack::new(0x1001, 0x100).is_err());
+        assert!(GuestStack::new(0x1000, 0x101).is_err());
+        assert!(GuestStack::new(0x1000, 0).is_err());
+        assert!(GuestStack::new(u64::MAX - 15, 0x20).is_err());
+    }
+}
