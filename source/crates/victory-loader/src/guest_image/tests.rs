@@ -117,3 +117,78 @@ fn refuses_out_of_bounds_pointer_and_base_overflow() {
     put32(&mut original, OPTIONS + 56, 0x20000);
     assert!(GuestImage::map(&original, Some(u64::MAX - 0xffff)).unwrap_err().to_string().contains("range overflows"));
 }
+fn put64(d: &mut [u8], at: usize, value: u64) {
+    d[at..at + 8].copy_from_slice(&value.to_le_bytes());
+}
+
+struct TestResolver;
+
+impl ImportResolver for TestResolver {
+    fn resolve(&self, _dll: &str, symbol: &victory_pe::ImportSymbol) -> Resolution {
+        match symbol.to_string().as_str() {
+            "hle" => Resolution::Found { address: 0x1111, provenance: Provenance::Hle },
+            "host" => Resolution::Found { address: 0x2222, provenance: Provenance::Host },
+            "title" => Resolution::Found { address: 0x3333, provenance: Provenance::Title },
+            _ => Resolution::Missing,
+        }
+    }
+}
+
+fn named_import(name: &str, iat_slot_rva: u32) -> victory_pe::ImportEntry {
+    victory_pe::ImportEntry {
+        symbol: victory_pe::ImportSymbol::Name { hint: 0, name: name.into() },
+        iat_slot_rva,
+    }
+}
+
+#[test]
+fn binds_resolved_regular_and_delay_imports_and_reports_missing() {
+    let original = fixture();
+    let mut image = GuestImage::map(&original, None).unwrap();
+    image.info.imports = vec![victory_pe::ImportModule {
+        dll: "runtime.dll".into(),
+        entries: vec![named_import("hle", 0x1010), named_import("missing", 0x1018)],
+    }];
+    image.info.delay_imports = vec![victory_pe::ImportModule {
+        dll: "title.dll".into(),
+        entries: vec![named_import("host", 0x1020), named_import("title", 0x1028)],
+    }];
+    put64(&mut image.bytes, 0x1018, 0xfeed_face);
+
+    let report = image.bind_imports(&TestResolver).unwrap();
+    assert_eq!((report.hle, report.host, report.title), (1, 1, 1));
+    assert_eq!(report.missing, [GuestMissingImport { dll: "runtime.dll".into(), symbol: "missing".into() }]);
+    assert_eq!(layout::read_u64(image.bytes(), 0x1010), Some(0x1111));
+    assert_eq!(layout::read_u64(image.bytes(), 0x1018), Some(0xfeed_face));
+    assert_eq!(layout::read_u64(image.bytes(), 0x1020), Some(0x2222));
+    assert_eq!(layout::read_u64(image.bytes(), 0x1028), Some(0x3333));
+}
+
+#[test]
+fn refuses_duplicate_iat_slots_without_partially_binding() {
+    let original = fixture();
+    let mut image = GuestImage::map(&original, None).unwrap();
+    image.info.imports = vec![victory_pe::ImportModule {
+        dll: "runtime.dll".into(),
+        entries: vec![named_import("hle", 0x1010), named_import("host", 0x1010)],
+    }];
+    put64(&mut image.bytes, 0x1010, 0xfeed_face);
+
+    let error = image.bind_imports(&TestResolver).unwrap_err();
+    assert!(error.to_string().contains("duplicate IAT slot"));
+    assert_eq!(layout::read_u64(image.bytes(), 0x1010), Some(0xfeed_face));
+}
+
+#[test]
+fn refuses_misaligned_or_out_of_range_iat_slots() {
+    let original = fixture();
+    let mut image = GuestImage::map(&original, None).unwrap();
+    image.info.imports = vec![victory_pe::ImportModule {
+        dll: "runtime.dll".into(),
+        entries: vec![named_import("host", 0x1011)],
+    }];
+    assert!(image.bind_imports(&TestResolver).unwrap_err().to_string().contains("not 8-byte aligned"));
+
+    image.info.imports[0].entries[0].iat_slot_rva = 0x3000;
+    assert!(image.bind_imports(&TestResolver).unwrap_err().to_string().contains("outside the mapped image"));
+}
