@@ -293,7 +293,7 @@ fn failed_image_sync_is_atomic_when_a_region_does_not_match() {
     ).unwrap();
 
     image.write_guest(PREFERRED, b"Z").unwrap();
-    image.write_guest(PREFERRED + 0x1000, &[0x90]).unwrap();
+    image.write_guest(PREFERRED + 0x107f, &[0x90]).unwrap();
     assert!(image.sync_into(&mut space).is_err());
     assert_eq!(space.read(PREFERRED, 2).unwrap(), b"MZ");
     assert_eq!(space.read(PREFERRED + 0x1000, 1).unwrap(), &[0; 1]);
