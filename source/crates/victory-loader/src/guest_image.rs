@@ -175,6 +175,38 @@ impl GuestImage {
         Ok(report)
     }
 
+    /// Read bytes using a guest virtual address within this mapped image.
+    ///
+    /// This is a checked translation into the backing Vec, not a general guest
+    /// address-space implementation. It does not grant execute permissions or
+    /// translate pointers embedded in the data.
+    pub fn read_guest(&self, address: u64, length: usize) -> Result<&[u8]> {
+        let range = self.guest_range(address, length)?;
+        Ok(&self.bytes[range])
+    }
+
+    /// Write bytes using a guest virtual address within this mapped image.
+    ///
+    /// The current mapper has no per-section protection model; this method
+    /// checks only that the complete write is inside the mapped image.
+    pub fn write_guest(&mut self, address: u64, data: &[u8]) -> Result<()> {
+        let range = self.guest_range(address, data.len())?;
+        self.bytes[range].copy_from_slice(data);
+        Ok(())
+    }
+
+    fn guest_range(&self, address: u64, length: usize) -> Result<std::ops::Range<usize>> {
+        let offset = address
+            .checked_sub(self.base)
+            .context("guest address is below the mapped image base")?;
+        let start = usize::try_from(offset).context("guest address offset does not fit host usize")?;
+        let end = start
+            .checked_add(length)
+            .context("guest memory range overflows")?;
+        ensure!(end <= self.bytes.len(), "guest memory range is outside the mapped image");
+        Ok(start..end)
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
