@@ -108,10 +108,17 @@ stack addresses. GuestStackLayout requires a 16-byte-aligned caller RSP before
 CALL, describes the return-address slot at caller RSP minus eight, locates the
 32-byte home area, and identifies the fifth argument at caller RSP plus 32.
 
+The register-state model now stores all sixteen x86-64 GPRs, all sixteen
+128-bit XMM register values, RIP, and RFLAGS as ordinary data. Its
+nonvolatile snapshot captures RBX, RBP, RSI, RDI, RSP, R12-R15, and XMM6-XMM15;
+restoration changes only that preserved subset, leaving volatile registers,
+RIP, and RFLAGS untouched. Two tests exercise restoration and confirm volatile
+state is not overwritten. AVX upper-vector state is not represented.
+
 This remains a deliberately incomplete Windows x64 ABI model. It does not
-model f32, vectors, aggregates, variadic metadata, actual RSP setup, writing a
-return address, register preservation, guest pointers, callbacks, or ARM64
-host adaptation. The stack-layout type checks arithmetic but does not allocate
-or access guest memory. No executable code is generated and no host function
-is called. The next step is to model guest register preservation and call/return
-state transitions, still using synthetic data only.
+model f32 argument classification, vectors or aggregates as arguments/results,
+variadic metadata, actual RSP setup, writing a return address, executing a
+callee, guest pointers, callbacks, or ARM64 host adaptation. The stack-layout
+and register-state types manipulate data only; they do not allocate or access
+guest memory, capture a live CPU context, or execute guest calls. No executable
+code is generated and no host function is called.
