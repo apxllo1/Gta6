@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use victory_pe::{ImageInfo, layout};
 
 use crate::{ImportResolver, Provenance, Resolution};
+use crate::guest_memory::{GuestAddressSpace, GuestMemoryPermissions};
 
 // Avoid committing arbitrarily large allocations based on an image header.
 const MAX_IMAGE_BYTES: usize = 1 << 30;
@@ -33,6 +34,7 @@ pub struct GuestImage {
     pub base: u64,
     bytes: Vec<u8>,
     pub relocation_count: usize,
+    headers_size: usize,
 }
 
 impl GuestImage {
@@ -129,6 +131,7 @@ impl GuestImage {
             base,
             bytes,
             relocation_count,
+            headers_size: headers,
         })
     }
 
@@ -173,6 +176,49 @@ impl GuestImage {
             self.bytes[slot..slot + 8].copy_from_slice(&address.to_le_bytes());
         }
         Ok(report)
+    }
+
+    /// Copy this mapped image into a shared guest address space using PE section protections.
+    ///
+    /// Headers are mapped read-only. Each section is mapped independently using
+    /// IMAGE_SCN_MEM_READ/WRITE/EXECUTE metadata. Gaps remain unmapped, and
+    /// writable-executable sections are rejected by GuestAddressSpace.
+    /// This copies bytes; it does not share the image's backing allocation.
+    pub fn map_into(&self, address_space: &mut GuestAddressSpace) -> Result<()> {
+        address_space.map_bytes(
+            self.base,
+            self.bytes[..self.headers_size].to_vec(),
+            GuestMemoryPermissions::READ_ONLY,
+        )?;
+
+        const IMAGE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
+        const IMAGE_SCN_MEM_READ: u32 = 0x4000_0000;
+        const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
+
+        for section in &self.info.sections {
+            let length = match section.virtual_size {
+                0 => section.file_size,
+                size => size,
+            } as usize;
+            if length == 0 {
+                continue;
+            }
+            let start = section.rva as usize;
+            let end = start.checked_add(length).context("section guest range overflows")?;
+            ensure!(end <= self.bytes.len(), "section '{}' exceeds mapped image bytes", section.name);
+            let flags = section.characteristics;
+            let permissions = GuestMemoryPermissions {
+                read: flags & IMAGE_SCN_MEM_READ != 0,
+                write: flags & IMAGE_SCN_MEM_WRITE != 0,
+                execute: flags & IMAGE_SCN_MEM_EXECUTE != 0,
+            };
+            address_space.map_bytes(
+                self.base.checked_add(section.rva as u64).context("section guest base overflows")?,
+                self.bytes[start..end].to_vec(),
+                permissions,
+            ).with_context(|| format!("mapping guest section '{}'", section.name))?;
+        }
+        Ok(())
     }
 
     /// Read bytes using a guest virtual address within this mapped image.
