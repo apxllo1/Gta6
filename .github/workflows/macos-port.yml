@@ -47,9 +47,9 @@ jobs:
       - name: Run the guest image tests natively
         run: cargo test --locked -p victory-loader --lib guest_image::tests
       - name: Test guest Windows x64 call-frame, stack, return, and preservation models
-        run: cargo test --locked -p victory-loader --lib guest_abi::
+        run: 'cargo test --locked -p victory-loader --lib guest_abi::'
       - name: Test guest address-space mapping and permissions
-        run: cargo test --locked -p victory-loader --lib guest_memory::
+        run: 'cargo test --locked -p victory-loader --lib guest_memory::'
       - name: Test x86-64 leaf translation and run it as ARM64
         run: cargo test --locked -p victory-loader --lib guest_cpu::tests
       - name: Compile the native macOS CLI
