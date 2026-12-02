@@ -134,8 +134,7 @@ model f32 argument classification, vectors or aggregates as arguments/results,
 variadic metadata, actual RSP setup, writing a return address, executing a
 callee, guest pointers, callbacks, or ARM64 host adaptation. The register-state and call-transition types manipulate data only and do not
 capture a live CPU context or execute guest calls. GuestStack now uses GuestAddressSpace for its bounded read/write storage.
-GuestImage still owns a separate image buffer and has not yet been mapped into
-the shared address-space abstraction. No executable code is generated and no
+GuestImage can now copy its headers and PE sections into GuestAddressSpace with section-derived permissions; its original mapped buffer remains separate from the copied regions. No executable code is generated and no
 host function is called.
 
 
@@ -152,9 +151,7 @@ Adjacent regions are allowed; a single access cannot span two regions.
 The execute flag is descriptive metadata only. The implementation uses
 ordinary host byte vectors and does not allocate executable memory, establish
 OS page protections, implement guard pages or demand paging, or dispatch
-instructions. This abstraction is not yet wired into GuestImage's backing
-buffer or GuestStack's storage. Four synthetic tests cover permissions,
-mapping order, adjacency/overlap, bounds, cross-region access, and overflow.
+instructions. GuestStack uses this abstraction for its backing storage. GuestImage can copy its mapped headers and sections into it with PE-derived permissions, while retaining its original image buffer. Four address-space tests cover permissions, mapping order, adjacency/overlap, bounds, cross-region access, and overflow.
 
 
 ### GuestStack address-space integration
@@ -165,3 +162,20 @@ writes, call-frame placement, and return-address retrieval now pass through
 GuestAddressSpace permission and bounds validation. Call setup checks both
 write ranges before changing stack contents or RSP. This is still a single
 stack mapping; GuestImage remains separate and is the next integration target.
+
+
+### PE image section mapping
+
+`GuestImage::map_into` stages a copy of the mapped PE headers and sections
+inside a GuestAddressSpace. Headers become read-only; section permissions are
+derived from the PE read/write/execute characteristics. Unmapped image gaps
+remain unmapped. Writable-executable sections are rejected. Mapping is
+transactional: a conflict or invalid section leaves the destination address
+space unchanged. Synthetic tests cover the fixture's executable .text section,
+writable .bss section, inaccessible gaps, and atomic rejection.
+
+This is a copy into the address space, not shared backing storage. Import
+binding and existing GuestImage read/write methods still operate on the
+GuestImage's own buffer; callers must map the image after any required data
+patches. The execute permission remains metadata only and does not execute
+code or change host page protections.
