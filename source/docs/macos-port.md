@@ -99,3 +99,15 @@ zero-length access at the end, and out-of-range addresses. This is not yet a
 process-wide guest address space: it has no region allocator, guard pages,
 per-section read/write/execute permissions, or pointer relocation outside the
 image. The backing buffer remains ordinary non-executable data.
+
+
+### Standalone guest address-space model
+
+A portable `GuestAddressSpace` now maps non-overlapping guest-memory regions
+with explicit read/write/execute metadata. Reads and writes validate that the
+entire range is inside one mapped region and that its permission allows the
+operation. Mapping checks overlap, empty ranges, address overflow, and
+writable-executable combinations. The execute bit is metadata only; storage
+remains ordinary host memory. This is not yet integrated with GuestImage or
+GuestStack and does not provide OS page protections, executable memory,
+guard pages, or instruction dispatch. Four synthetic tests cover the model.
