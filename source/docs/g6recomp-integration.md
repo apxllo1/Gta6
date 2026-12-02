@@ -75,3 +75,19 @@ The following details were checked against the exact submodule commit above, rat
 | Console services | GDK async, task queue, save, thread and user services | Implement only services actually required by a documented guest contract, with deterministic synthetic tests |
 
 No upstream runtime source has been copied into our implementation as part of this review. The most useful immediate outcome is a clearer separation between portable guest semantics and host-specific mechanisms. Future reuse must be narrow, GPL-compliant, attributed per file, and tested against synthetic inputs.
+
+
+### CPU ABI details confirmed from the pinned headers
+
+A closer read of `runtime/cpu/include/g6/cpu/context.h`, `guest.h` and `dispatch.h` confirms why this cannot be treated as an ARM backend that only needs a new code emitter:
+
+- `GuestContext` stores the 16 x86 general-purpose registers, 16 full-width YMM registers and a GS base. Generated code and helpers use x86 AVX intrinsics, including 256-bit vector operations.
+- The upstream model treats guest virtual addresses as host addresses and accesses them through pointer casts plus `memcpy`/atomic intrinsics. That relies on the Windows x64 process mapping guest pages directly into the host address space.
+- Generated functions receive a `GuestContext&`, and indirect calls/jumps resolve through a registered guest-address-to-host-function table. Unknown targets fault; the runtime does not fall back to interpreting original instructions.
+- Its comments say status flags and direction state are locals inside generated functions and are not preserved across guest calls under its assumed Win64 ABI. That is an explicit upstream ABI choice, not a general x86 emulation rule we can blindly adopt for every guest boundary.
+
+For our ARM64 runtime, the equivalent contract must be designed explicitly: a stable guest context, guest-address translation and access checks, x86 flag semantics at instruction boundaries, vector-state policy, guest call/return and stack behavior, and a defined fault/exception path. The current `lower_leaf` smoke test is intentionally much smaller: one integer register and a straight-line return. It is not yet a CPU backend.
+
+### Current loader boundary
+
+Our `victory-loader::GuestImage::map` is a useful synthetic PE32+ mapping primitive: it validates image/section ranges, zero-fills virtual tails and applies DIR64 base relocations. It deliberately does not bind imports, initialize TLS or execute an entry point. Therefore the next loader milestone should not be “load the title”; it should be a no-game, synthetic module lifecycle test that adds one contract at a time (for example, import-slot binding against a tiny in-memory export table), with unsupported behavior rejected explicitly.
