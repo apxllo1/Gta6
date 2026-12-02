@@ -362,3 +362,173 @@ mod return_and_stack_tests {
         assert!(GuestStackLayout::for_call(0x1_0000, &malformed).is_err());
     }
 }
+
+
+/// Indexes in the x86-64 general-purpose register file used by this model.
+#[repr(usize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestGpr {
+    Rax = 0,
+    Rcx = 1,
+    Rdx = 2,
+    Rbx = 3,
+    Rsp = 4,
+    Rbp = 5,
+    Rsi = 6,
+    Rdi = 7,
+    R8 = 8,
+    R9 = 9,
+    R10 = 10,
+    R11 = 11,
+    R12 = 12,
+    R13 = 13,
+    R14 = 14,
+    R15 = 15,
+}
+
+/// Complete register storage used by the data-only call-boundary tests.
+///
+/// XMM registers are stored as raw 128-bit byte arrays so snapshots preserve
+/// exact bits. This is not a live CPU context and is not connected to a JIT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestRegisterState {
+    pub gpr: [u64; 16],
+    pub xmm: [[u8; 16]; 16],
+    pub rip: u64,
+    pub rflags: u64,
+}
+
+impl Default for GuestRegisterState {
+    fn default() -> Self {
+        Self {
+            gpr: [0; 16],
+            xmm: [[0; 16]; 16],
+            rip: 0,
+            rflags: 2,
+        }
+    }
+}
+
+/// Windows x64 nonvolatile registers that a callee must preserve.
+///
+/// The GPR order is RBX, RBP, RSI, RDI, RSP, R12-R15. XMM6-XMM15 are
+/// nonvolatile across Windows x64 calls. Only the low 128 bits are represented
+/// because this model does not include AVX upper-vector state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestNonVolatileSnapshot {
+    pub gpr: [u64; 8],
+    pub xmm: [[u8; 16]; 10],
+}
+
+impl GuestRegisterState {
+    /// Capture the Windows x64 callee-preserved register subset.
+    pub fn snapshot_nonvolatile(&self) -> GuestNonVolatileSnapshot {
+        let gpr_indices = [
+            GuestGpr::Rbx as usize,
+            GuestGpr::Rbp as usize,
+            GuestGpr::Rsi as usize,
+            GuestGpr::Rdi as usize,
+            GuestGpr::Rsp as usize,
+            GuestGpr::R12 as usize,
+            GuestGpr::R13 as usize,
+            GuestGpr::R14 as usize,
+        ];
+        let mut gpr = [0; 8];
+        for (saved, index) in gpr.iter_mut().zip(gpr_indices) {
+            *saved = self.gpr[index];
+        }
+
+        let mut xmm = [[0; 16]; 10];
+        xmm.copy_from_slice(&self.xmm[6..16]);
+        GuestNonVolatileSnapshot { gpr, xmm }
+    }
+
+    /// Restore only the Windows x64 callee-preserved subset.
+    ///
+    /// Volatile registers, RIP, and RFLAGS are deliberately left untouched;
+    /// their call semantics are handled by a future execution dispatcher.
+    pub fn restore_nonvolatile(&mut self, snapshot: &GuestNonVolatileSnapshot) {
+        let gpr_indices = [
+            GuestGpr::Rbx as usize,
+            GuestGpr::Rbp as usize,
+            GuestGpr::Rsi as usize,
+            GuestGpr::Rdi as usize,
+            GuestGpr::Rsp as usize,
+            GuestGpr::R12 as usize,
+            GuestGpr::R13 as usize,
+            GuestGpr::R14 as usize,
+        ];
+        for (index, saved) in gpr_indices.into_iter().zip(snapshot.gpr) {
+            self.gpr[index] = saved;
+        }
+        self.xmm[6..16].copy_from_slice(&snapshot.xmm);
+    }
+}
+
+#[cfg(test)]
+mod preservation_tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_and_restore_preserves_windows_nonvolatile_registers() {
+        let mut caller = GuestRegisterState::default();
+        for (index, value) in caller.gpr.iter_mut().enumerate() {
+            *value = 0x1000 + index as u64;
+        }
+        for (register, bytes) in caller.xmm.iter_mut().enumerate() {
+            for (lane, byte) in bytes.iter_mut().enumerate() {
+                *byte = (register * 16 + lane) as u8;
+            }
+        }
+        let saved = caller.snapshot_nonvolatile();
+
+        let mut after_call = caller.clone();
+        after_call.gpr.fill(0xdead);
+        after_call.xmm.fill([0xad; 16]);
+        after_call.rip = 0xfeed;
+        after_call.rflags = 0x246;
+
+        after_call.restore_nonvolatile(&saved);
+
+        for register in [
+            GuestGpr::Rbx,
+            GuestGpr::Rbp,
+            GuestGpr::Rsi,
+            GuestGpr::Rdi,
+            GuestGpr::Rsp,
+            GuestGpr::R12,
+            GuestGpr::R13,
+            GuestGpr::R14,
+        ] {
+            assert_eq!(
+                after_call.gpr[register as usize],
+                caller.gpr[register as usize]
+            );
+        }
+        assert_eq!(&after_call.xmm[6..16], &caller.xmm[6..16]);
+    }
+
+    #[test]
+    fn restore_leaves_volatile_registers_and_control_state_untouched() {
+        let caller = GuestRegisterState::default();
+        let saved = caller.snapshot_nonvolatile();
+        let mut after_call = GuestRegisterState::default();
+        after_call.gpr[GuestGpr::Rax as usize] = 0x1234;
+        after_call.gpr[GuestGpr::Rcx as usize] = 0x5678;
+        after_call.gpr[GuestGpr::R11 as usize] = 0x9abc;
+        after_call.xmm[0] = [0x11; 16];
+        after_call.xmm[5] = [0x55; 16];
+        after_call.rip = 0xfeed;
+        after_call.rflags = 0x246;
+
+        after_call.restore_nonvolatile(&saved);
+
+        assert_eq!(after_call.gpr[GuestGpr::Rax as usize], 0x1234);
+        assert_eq!(after_call.gpr[GuestGpr::Rcx as usize], 0x5678);
+        assert_eq!(after_call.gpr[GuestGpr::R11 as usize], 0x9abc);
+        assert_eq!(after_call.xmm[0], [0x11; 16]);
+        assert_eq!(after_call.xmm[5], [0x55; 16]);
+        assert_eq!(after_call.rip, 0xfeed);
+        assert_eq!(after_call.rflags, 0x246);
+    }
+}
