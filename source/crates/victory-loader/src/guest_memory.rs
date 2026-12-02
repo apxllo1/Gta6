@@ -1,0 +1,180 @@
+//! Bounded, permission-checked guest address-space data model.
+//!
+//! Regions own ordinary host byte buffers. The execute bit is metadata only:
+//! this module never creates executable host memory or runs guest code.
+
+use anyhow::{Context, Result, ensure};
+
+/// Access rights recorded for one guest-memory region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuestMemoryPermissions {
+    pub read: bool,
+    pub write: bool,
+    /// Metadata for a future execution backend; never grants host execution.
+    pub execute: bool,
+}
+
+impl GuestMemoryPermissions {
+    pub const READ_ONLY: Self = Self { read: true, write: false, execute: false };
+    pub const READ_WRITE: Self = Self { read: true, write: true, execute: false };
+    pub const READ_EXECUTE: Self = Self { read: true, write: false, execute: true };
+
+    fn validate(self) -> Result<()> {
+        ensure!(self.read || self.write || self.execute, "guest region must grant at least one permission");
+        ensure!(!(self.write && self.execute), "writable-executable guest regions are not supported");
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GuestMemoryRegion {
+    base: u64,
+    end: u64,
+    permissions: GuestMemoryPermissions,
+    bytes: Vec<u8>,
+}
+
+/// A sorted set of non-overlapping guest virtual-memory regions.
+///
+/// This is a portable byte-storage and validation layer, not an OS process,
+/// page-table implementation, allocator, or execution environment.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct GuestAddressSpace {
+    regions: Vec<GuestMemoryRegion>,
+}
+
+impl GuestAddressSpace {
+    pub fn new() -> Self { Self::default() }
+
+    /// Map a zero-filled region at an exact guest address.
+    pub fn map_zeroed(&mut self, base: u64, size: usize, permissions: GuestMemoryPermissions) -> Result<()> {
+        ensure!(size > 0, "guest region size must be nonzero");
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).context("allocating guest region")?;
+        bytes.resize(size, 0);
+        self.map_bytes(base, bytes, permissions)
+    }
+
+    /// Map owned bytes at an exact guest address.
+    pub fn map_bytes(&mut self, base: u64, bytes: Vec<u8>, permissions: GuestMemoryPermissions) -> Result<()> {
+        ensure!(!bytes.is_empty(), "guest region size must be nonzero");
+        permissions.validate()?;
+        let size = u64::try_from(bytes.len()).context("guest region size exceeds address width")?;
+        let end = base.checked_add(size).context("guest region address range overflows")?;
+
+        let insertion = self.regions.partition_point(|region| region.base < base);
+        if insertion > 0 {
+            ensure!(self.regions[insertion - 1].end <= base, "guest region overlaps a mapped region");
+        }
+        if insertion < self.regions.len() {
+            ensure!(end <= self.regions[insertion].base, "guest region overlaps a mapped region");
+        }
+        self.regions.insert(insertion, GuestMemoryRegion { base, end, permissions, bytes });
+        Ok(())
+    }
+
+    /// Read a fully-contained range from a readable region.
+    pub fn read(&self, address: u64, length: usize) -> Result<&[u8]> {
+        let region = self.find_region(address, length)?;
+        ensure!(region.permissions.read, "guest memory region is not readable");
+        let range = Self::region_range(region, address, length)?;
+        Ok(&region.bytes[range])
+    }
+
+    /// Write a fully-contained range in a writable region.
+    pub fn write(&mut self, address: u64, data: &[u8]) -> Result<()> {
+        let region_index = self.find_region_index(address, data.len())?;
+        let region = &mut self.regions[region_index];
+        ensure!(region.permissions.write, "guest memory region is not writable");
+        let offset = usize::try_from(address - region.base).context("guest memory offset exceeds host width")?;
+        let end = offset.checked_add(data.len()).context("guest memory range overflows")?;
+        region.bytes[offset..end].copy_from_slice(data);
+        Ok(())
+    }
+
+    pub fn region_count(&self) -> usize { self.regions.len() }
+
+    pub fn permissions_at(&self, address: u64) -> Option<GuestMemoryPermissions> {
+        self.regions.iter().find(|region| address >= region.base && address < region.end).map(|region| region.permissions)
+    }
+
+    fn find_region(&self, address: u64, length: usize) -> Result<&GuestMemoryRegion> {
+        let index = self.find_region_index(address, length)?;
+        Ok(&self.regions[index])
+    }
+
+    fn find_region_index(&self, address: u64, length: usize) -> Result<usize> {
+        let length = u64::try_from(length).context("guest access length exceeds address width")?;
+        let end = address.checked_add(length).context("guest access range overflows")?;
+        let index = self.regions.partition_point(|region| region.base <= address);
+        ensure!(index > 0, "guest address is not mapped");
+        let candidate = index - 1;
+        let region = &self.regions[candidate];
+        ensure!(address >= region.base && end <= region.end, "guest access is outside a mapped region");
+        Ok(candidate)
+    }
+
+    fn region_range(region: &GuestMemoryRegion, address: u64, length: usize) -> Result<std::ops::Range<usize>> {
+        let start = usize::try_from(address - region.base).context("guest memory offset exceeds host width")?;
+        let end = start.checked_add(length).context("guest memory range overflows")?;
+        Ok(start..end)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_regions_and_checks_read_write_permissions() {
+        let mut space = GuestAddressSpace::new();
+        space.map_bytes(0x1000, vec![1, 2, 3, 4], GuestMemoryPermissions::READ_WRITE).unwrap();
+        space.write(0x1001, &[8, 9]).unwrap();
+        assert_eq!(space.read(0x1000, 4).unwrap(), &[1, 8, 9, 4]);
+        assert_eq!(space.permissions_at(0x1002), Some(GuestMemoryPermissions::READ_WRITE));
+
+        space.map_bytes(0x2000, vec![5, 6], GuestMemoryPermissions::READ_ONLY).unwrap();
+        assert_eq!(space.read(0x2000, 2).unwrap(), &[5, 6]);
+        assert!(space.write(0x2000, &[0]).unwrap_err().to_string().contains("not writable"));
+
+        space.map_zeroed(0x3000, 16, GuestMemoryPermissions::READ_EXECUTE).unwrap();
+        assert!(space.write(0x3000, &[1]).is_err());
+        assert_eq!(space.region_count(), 3);
+    }
+
+    #[test]
+    fn rejects_overlapping_regions_but_allows_adjacent_regions() {
+        let mut space = GuestAddressSpace::new();
+        space.map_zeroed(0x1000, 0x100, GuestMemoryPermissions::READ_WRITE).unwrap();
+        space.map_zeroed(0x1100, 0x100, GuestMemoryPermissions::READ_WRITE).unwrap();
+        assert!(space.map_zeroed(0x1080, 0x100, GuestMemoryPermissions::READ_WRITE).is_err());
+        assert!(space.map_zeroed(0x0fff, 2, GuestMemoryPermissions::READ_WRITE).is_err());
+        assert_eq!(space.region_count(), 2);
+    }
+
+    #[test]
+    fn rejects_unmapped_cross_region_overflow_and_invalid_permissions() {
+        let mut space = GuestAddressSpace::new();
+        space.map_bytes(0x1000, vec![1; 8], GuestMemoryPermissions::READ_WRITE).unwrap();
+        space.map_bytes(0x2000, vec![2; 8], GuestMemoryPermissions::READ_WRITE).unwrap();
+        assert!(space.read(0x0fff, 1).is_err());
+        assert!(space.read(0x1007, 2).is_err());
+        assert!(space.read(0x1000, usize::MAX).is_err());
+        assert!(space.write(u64::MAX, &[1]).is_err());
+        assert!(space.map_zeroed(u64::MAX - 3, 8, GuestMemoryPermissions::READ_WRITE).is_err());
+        assert!(space.map_zeroed(0x3000, 0, GuestMemoryPermissions::READ_WRITE).is_err());
+        assert!(space.map_zeroed(0x3000, 8, GuestMemoryPermissions { read: false, write: false, execute: false }).is_err());
+        assert!(space.map_zeroed(0x3000, 8, GuestMemoryPermissions { read: true, write: true, execute: true }).is_err());
+    }
+
+    #[test]
+    fn keeps_regions_sorted_when_mapped_out_of_order() {
+        let mut space = GuestAddressSpace::new();
+        space.map_bytes(0x3000, vec![3], GuestMemoryPermissions::READ_ONLY).unwrap();
+        space.map_bytes(0x1000, vec![1], GuestMemoryPermissions::READ_ONLY).unwrap();
+        space.map_bytes(0x2000, vec![2], GuestMemoryPermissions::READ_ONLY).unwrap();
+        assert_eq!(space.read(0x1000, 1).unwrap(), &[1]);
+        assert_eq!(space.read(0x2000, 1).unwrap(), &[2]);
+        assert_eq!(space.read(0x3000, 1).unwrap(), &[3]);
+    }
+}
