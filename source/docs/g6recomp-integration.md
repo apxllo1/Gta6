@@ -52,3 +52,26 @@ The intended approach is to compare the upstream contracts with `victory-loader`
 3. Compare D3D12.X queue/resource/descriptor contracts with the current Metal backend gaps.
 4. Compare shader extraction metadata with `NativeProgram` and the Mandy GFX10-to-SPIR-V adapter boundary.
 5. Select one narrow semantic improvement, port it with attribution, and add a synthetic regression test before taking another.
+
+
+## Pinned-source implementation review
+
+The following details were checked against the exact submodule commit above, rather than the upstream moving default branch:
+
+- `runtime/cpu/CMakeLists.txt` builds `cpuid.cpp` and `dispatch.cpp`. Its generated guest code assumes an x86-64 host with AVX2 (`/arch:AVX2`). This is a hard architectural mismatch for an Apple Silicon process, not just a compiler-flag issue.
+- `runtime/loader/CMakeLists.txt` describes a loader that maps guest modules, binds imports, registers exception tables, provides static TLS, and initializes modules so code can run directly on the host CPU. It also builds Windows TLS-donor DLLs and links Windows loader/kernel facilities. The loader design is useful to study, but its host execution and TLS mechanism cannot be transplanted unchanged.
+- The loader source is split into distinct import-registry, loader, HLE-loader, patcher, stubs, crash-reporting, and thread-support units. This is a useful responsibility map for comparing our loader/HLE boundaries.
+- `runtime/gpu/CMakeLists.txt` builds command, device, frame-clock, memory-tracker, and proxy units; it links `d3d12` and `onecore`. The memory-tracker and queue/resource ownership concepts are worth comparing, while the backend itself is Windows/D3D12-specific.
+- The pinned `runtime/gdk/src` separates async, error, save, runtime, task-queue, thread, and user services. These are console-service semantics, not portable host implementations; each service needs an explicit macOS contract and test before it can be considered supported.
+
+### Practical comparison outcome
+
+| Area | Upstream reference | Our required Mac-side work |
+|---|---|---|
+| Guest CPU | x86-64 host dispatch and AVX2 generated code | ARM64 translation/runtime with full guest register, flags, stack, memory and call state |
+| Module loading | PE mapping, import binding, exception tables and TLS | Preserve PE/Xbox guest semantics while implementing Mach-O/macOS host memory, TLS and exception integration |
+| GPU memory | Console-style memory tracker plus D3D12.X device | Define guest GPU address/resource semantics independently of Metal object lifetime and synchronization |
+| GPU commands | D3D12 command queues/lists and proxy | Translate command/resource behavior to Metal; D3D12 calls are not a Metal abstraction |
+| Console services | GDK async, task queue, save, thread and user services | Implement only services actually required by a documented guest contract, with deterministic synthetic tests |
+
+No upstream runtime source has been copied into our implementation as part of this review. The most useful immediate outcome is a clearer separation between portable guest semantics and host-specific mechanisms. Future reuse must be narrow, GPL-compliant, attributed per file, and tested against synthetic inputs.
