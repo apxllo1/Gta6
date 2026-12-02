@@ -74,9 +74,12 @@ is implemented yet.
 `victory-loader::guest_abi` now has a tested Windows x64 scalar argument
 layout model: positional integer and f64 registers, the 32-byte home area,
 stack arguments after position four, and 16-byte outgoing stack-allocation
-rounding. It is only a data structure for ABI tests; it does not call host
-functions, execute guest calls, or provide an ARM64 bridge. See
-[native-call-bridge.md](native-call-bridge.md) for its exact limits.
+rounding. It also describes scalar return placement (RAX for integer values,
+XMM0 for f64 bit patterns) and validates the address layout for a caller RSP,
+return-address slot, home area, and first stack argument. These are data-only
+models: they do not allocate or access a guest stack, call host functions,
+execute guest calls, or provide an ARM64 bridge. See
+[native-call-bridge.md](native-call-bridge.md) for the exact limits.
 
 ### Checked guest-image memory access
 
