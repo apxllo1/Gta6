@@ -696,6 +696,19 @@ impl GuestStack {
 
     pub fn rsp(&self) -> u64 { self.rsp }
 
+    /// Borrow the complete address space that backs this stack.
+    ///
+    /// Other guest regions, such as a mapped image, can be added to this same
+    /// address space as long as their virtual ranges do not overlap.
+    pub fn address_space(&self) -> &crate::guest_memory::GuestAddressSpace {
+        &self.space
+    }
+
+    /// Mutably borrow the address space that backs this stack.
+    pub fn address_space_mut(&mut self) -> &mut crate::guest_memory::GuestAddressSpace {
+        &mut self.space
+    }
+
     pub fn read_guest(&self, address: u64, length: usize) -> Result<&[u8]> {
         self.space.read(address, length)
     }
