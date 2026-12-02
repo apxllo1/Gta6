@@ -2,12 +2,31 @@
 //! host OS to load it. The resulting bytes are data, never executable host memory.
 
 use anyhow::{Context, Result, bail, ensure};
+use std::collections::HashSet;
+
 use victory_pe::{ImageInfo, layout};
+
+use crate::{ImportResolver, Provenance, Resolution};
 
 // Avoid committing arbitrarily large allocations based on an image header.
 const MAX_IMAGE_BYTES: usize = 1 << 30;
 
 #[derive(Debug)]
+/// Summary of the host bridge addresses written into a mapped guest image.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct GuestBindReport {
+    pub hle: usize,
+    pub host: usize,
+    pub title: usize,
+    pub missing: Vec<GuestMissingImport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestMissingImport {
+    pub dll: String,
+    pub symbol: String,
+}
+
 pub struct GuestImage {
     pub info: ImageInfo,
     /// Guest virtual address, not the host address of the backing buffer.
@@ -111,6 +130,49 @@ impl GuestImage {
             bytes,
             relocation_count,
         })
+    }
+
+    /// Resolve regular and delay-load imports into host bridge addresses.
+    ///
+    /// This only patches the image's data buffer; it never executes guest code
+    /// or makes the buffer executable. Missing imports are reported and left
+    /// untouched, so callers must not start the image while any remain.
+    /// All slots are validated before any write, avoiding partial binding on
+    /// malformed or duplicate IAT entries.
+    pub fn bind_imports(&mut self, resolver: &dyn ImportResolver) -> Result<GuestBindReport> {
+        let mut report = GuestBindReport::default();
+        let mut patches = Vec::new();
+        let mut seen = HashSet::new();
+
+        for module in self.info.imports.iter().chain(&self.info.delay_imports) {
+            for entry in &module.entries {
+                match resolver.resolve(&module.dll, &entry.symbol) {
+                    Resolution::Found { address, provenance } => {
+                        ensure!(address != 0, "resolver returned a null address for {}!{}", module.dll, entry.symbol);
+                        let slot = entry.iat_slot_rva as usize;
+                        let end = slot.checked_add(8).context("IAT slot range overflows")?;
+                        ensure!(end <= self.bytes.len(), "IAT slot {slot:#x} is outside the mapped image");
+                        ensure!(slot.is_multiple_of(8), "IAT slot {slot:#x} is not 8-byte aligned");
+                        ensure!(seen.insert(slot), "duplicate IAT slot {slot:#x}");
+                        patches.push((slot, address as u64));
+                        match provenance {
+                            Provenance::Hle => report.hle += 1,
+                            Provenance::Host => report.host += 1,
+                            Provenance::Title => report.title += 1,
+                        }
+                    }
+                    Resolution::Missing => report.missing.push(GuestMissingImport {
+                        dll: module.dll.clone(),
+                        symbol: entry.symbol.to_string(),
+                    }),
+                }
+            }
+        }
+
+        for (slot, address) in patches {
+            self.bytes[slot..slot + 8].copy_from_slice(&address.to_le_bytes());
+        }
+        Ok(report)
     }
 
     pub fn bytes(&self) -> &[u8] {
