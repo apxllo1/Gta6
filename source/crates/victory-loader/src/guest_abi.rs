@@ -244,6 +244,19 @@ impl GuestStackLayout {
             caller_rsp % STACK_ALIGNMENT as u64 == 0,
             "guest caller RSP must be 16-byte aligned"
         );
+        let stack_argument_bytes = frame
+            .stack_argument_count
+            .checked_mul(STACK_SLOT_BYTES)
+            .context("guest stack argument size overflows")?;
+        let required_bytes = HOME_SPACE_BYTES
+            .checked_add(stack_argument_bytes)
+            .context("guest call stack size overflows")?;
+        ensure!(
+            frame.stack_allocation_bytes >= required_bytes
+                && frame.stack_allocation_bytes % STACK_ALIGNMENT == 0
+                && frame.stack_bytes.len() == frame.stack_allocation_bytes,
+            "guest call frame has an invalid stack allocation"
+        );
         let callee_entry_rsp = caller_rsp
             .checked_sub(8)
             .context("guest caller RSP cannot hold a return-address slot")?;
@@ -343,5 +356,9 @@ mod return_and_stack_tests {
         ])
         .unwrap();
         assert!(GuestStackLayout::for_call(u64::MAX - 15, &stack_args).is_err());
+
+        let mut malformed = stack_args;
+        malformed.stack_argument_count = usize::MAX;
+        assert!(GuestStackLayout::for_call(0x1_0000, &malformed).is_err());
     }
 }
