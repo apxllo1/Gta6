@@ -135,5 +135,25 @@ model f32 argument classification, vectors or aggregates as arguments/results,
 variadic metadata, actual RSP setup, writing a return address, executing a
 callee, guest pointers, callbacks, or ARM64 host adaptation. The register-state and call-transition types manipulate data only and do not
 capture a live CPU context or execute guest calls. GuestStack owns one bounded
-byte buffer, but it is not integrated with GuestImage or a process-wide guest
-address space. No executable code is generated and no host function is called.
+byte buffer. A separate GuestAddressSpace model now provides sorted,
+non-overlapping regions with read/write/execute metadata and checked access,
+but it is not yet integrated with GuestImage or GuestStack. No executable
+code is generated and no host function is called.
+
+
+## Standalone guest address-space model
+
+`victory-loader::guest_memory::GuestAddressSpace` now stores explicitly
+mapped, non-overlapping guest regions in address order. Regions can be
+zero-filled or initialized from owned bytes and carry read, write, and execute
+metadata. Reads and writes must fit wholly inside one mapped region and pass
+the corresponding permission check. Mapping rejects empty regions, address
+overflow, overlap, permissionless regions, and writable-executable regions.
+Adjacent regions are allowed; a single access cannot span two regions.
+
+The execute flag is descriptive metadata only. The implementation uses
+ordinary host byte vectors and does not allocate executable memory, establish
+OS page protections, implement guard pages or demand paging, or dispatch
+instructions. This abstraction is not yet wired into GuestImage's backing
+buffer or GuestStack's storage. Four synthetic tests cover permissions,
+mapping order, adjacency/overlap, bounds, cross-region access, and overflow.
