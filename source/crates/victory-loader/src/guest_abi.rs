@@ -764,6 +764,10 @@ impl GuestStack {
 
     /// Read the return address at callee-entry RSP and model the RET pop.
     pub fn return_from_call(&mut self) -> Result<u64> {
+        ensure!(
+            self.rsp % STACK_ALIGNMENT as u64 == 8,
+            "guest RSP is not at a Windows x64 callee-entry position"
+        );
         let range = self.guest_range(self.rsp, 8)?;
         let mut bytes = [0; 8];
         bytes.copy_from_slice(&self.bytes[range]);
@@ -821,6 +825,7 @@ mod guest_stack_tests {
         assert!(too_small.push_call(&frame, 0x1234).is_err());
 
         let mut stack = GuestStack::new(0x2000, 0x100).unwrap();
+        assert!(stack.return_from_call().is_err());
         assert!(stack.read_guest(0x1fff, 1).is_err());
         assert!(stack.read_guest(0x2100, 1).is_err());
         assert!(stack.write_guest(0x20ff, &[1, 2]).is_err());
