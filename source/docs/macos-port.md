@@ -111,3 +111,10 @@ writable-executable combinations. The execute bit is metadata only; storage
 remains ordinary host memory. This is not yet integrated with GuestImage or
 GuestStack and does not provide OS page protections, executable memory,
 guard pages, or instruction dispatch. Four synthetic tests cover the model.
+
+
+The bounded GuestStack is now backed by GuestAddressSpace rather than a
+separate byte vector. Its stack region is mapped read/write, and call-frame
+writes and return-address reads use the same checked region access methods.
+GuestImage remains on its own backing buffer, so process-wide image/stack
+unification is not yet complete.
