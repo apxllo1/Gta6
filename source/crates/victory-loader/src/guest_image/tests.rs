@@ -238,7 +238,7 @@ fn maps_image_sections_into_shared_address_space_with_pe_permissions() {
 fn image_mapping_into_address_space_is_atomic_on_conflict_or_wx_section() {
     let image = GuestImage::map(&fixture(), None).unwrap();
     let mut occupied = GuestAddressSpace::new();
-    occupied.map_zeroed(0x9000, 0x100, GuestMemoryPermissions::READ_WRITE).unwrap();
+    occupied.map_zeroed(PREFERRED + 0x1000, 0x100, GuestMemoryPermissions::READ_WRITE).unwrap();
     assert!(image.map_into(&mut occupied).is_err());
     assert_eq!(occupied.region_count(), 1, "failed mapping must not leave partial image regions");
 
