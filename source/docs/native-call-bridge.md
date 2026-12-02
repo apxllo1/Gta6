@@ -100,11 +100,18 @@ narrow scalar subset without executing a call:
 - the outgoing allocation is rounded to a 16-byte multiple;
 - the accepted argument list is capped at 64 values.
 
-Four unit tests cover mixed integer/f64 positions, stack arguments, stack
-allocation alignment, and rejection beyond the argument cap. This is not a
-complete Windows x64 ABI implementation: it does not model f32, vectors,
-aggregates, variadic metadata, return values, actual RSP/return-address setup,
-register preservation, guest pointers, callbacks, or ARM64 host adaptation.
-No executable code is generated and no host function is called. The next
-step is a typed return/register-state model and validation of guest stack
-layout, still using synthetic data only.
+Four argument-frame tests cover mixed integer/f64 positions, stack arguments,
+stack allocation alignment, and rejection beyond the argument cap. Three
+additional tests cover scalar return-register placement (integer in RAX, f64
+bits in XMM0), caller/callee stack address layout, and invalid or overflowing
+stack addresses. GuestStackLayout requires a 16-byte-aligned caller RSP before
+CALL, describes the return-address slot at caller RSP minus eight, locates the
+32-byte home area, and identifies the fifth argument at caller RSP plus 32.
+
+This remains a deliberately incomplete Windows x64 ABI model. It does not
+model f32, vectors, aggregates, variadic metadata, actual RSP setup, writing a
+return address, register preservation, guest pointers, callbacks, or ARM64
+host adaptation. The stack-layout type checks arithmetic but does not allocate
+or access guest memory. No executable code is generated and no host function
+is called. The next step is to model guest register preservation and call/return
+state transitions, still using synthetic data only.
