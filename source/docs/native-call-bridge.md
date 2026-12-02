@@ -122,23 +122,21 @@ the caller RSP, and the recorded continuation address. A test confirms that
 volatile RAX/XMM0 return values survive this modeled return. This transition
 does not execute instructions.
 
-GuestStack adds a bounded, zero-filled guest stack byte buffer. It writes a
-marshalled outgoing frame at the caller RSP, writes the synthetic return
-address at caller RSP minus eight, and moves its modeled RSP to callee entry.
-Its return operation reads that address and advances RSP by eight. Bounds,
-alignment, and underflow checks are covered by synthetic tests. It is a single
-stack region, not a process-wide address space, and it has no guard pages,
-permissions, executable memory, or integration with a CPU dispatcher.
+GuestStack is now backed by GuestAddressSpace. Construction maps one zero-filled,
+read/write stack region; stack reads and writes use the shared region lookup,
+bounds, and permission checks. Call setup validates both frame and return
+address ranges before writing either, then records the callee-entry RSP. Return
+reads the stored address through GuestAddressSpace and advances RSP. The stack
+is still one region and is not connected to a CPU dispatcher or OS guard pages.
 
 This remains a deliberately incomplete Windows x64 ABI model. It does not
 model f32 argument classification, vectors or aggregates as arguments/results,
 variadic metadata, actual RSP setup, writing a return address, executing a
 callee, guest pointers, callbacks, or ARM64 host adaptation. The register-state and call-transition types manipulate data only and do not
-capture a live CPU context or execute guest calls. GuestStack owns one bounded
-byte buffer. A separate GuestAddressSpace model now provides sorted,
-non-overlapping regions with read/write/execute metadata and checked access,
-but it is not yet integrated with GuestImage or GuestStack. No executable
-code is generated and no host function is called.
+capture a live CPU context or execute guest calls. GuestStack now uses GuestAddressSpace for its bounded read/write storage.
+GuestImage still owns a separate image buffer and has not yet been mapped into
+the shared address-space abstraction. No executable code is generated and no
+host function is called.
 
 
 ## Standalone guest address-space model
@@ -157,3 +155,13 @@ OS page protections, implement guard pages or demand paging, or dispatch
 instructions. This abstraction is not yet wired into GuestImage's backing
 buffer or GuestStack's storage. Four synthetic tests cover permissions,
 mapping order, adjacency/overlap, bounds, cross-region access, and overflow.
+
+
+### GuestStack address-space integration
+
+The stack no longer owns a second byte buffer. It creates a GuestAddressSpace
+and maps its complete bounded range as read/write memory. Stack reads,
+writes, call-frame placement, and return-address retrieval now pass through
+GuestAddressSpace permission and bounds validation. Call setup checks both
+write ranges before changing stack contents or RSP. This is still a single
+stack mapping; GuestImage remains separate and is the next integration target.
