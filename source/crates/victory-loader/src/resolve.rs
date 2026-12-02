@@ -24,7 +24,16 @@ pub enum Resolution {
     Missing,
 }
 
-/// Supplies an address for each `dll!symbol` the title imports.
+/// Supplies a callable target for each `dll!symbol` the title imports.
+///
+/// The returned address is written into the guest image's IAT. It must be
+/// callable through the execution backend's guest-call boundary: a native
+/// host function pointer is valid only when its ABI matches the guest call
+/// ABI. In particular, an ARM64 macOS backend must return an ARM64 bridge
+/// thunk that translates the guest x86-64 register, stack, argument, return,
+/// and preserved-register conventions. Returning an arbitrary host function
+/// address does not create that bridge. `GuestImage::bind_imports` stores the
+/// address but does not validate or invoke it.
 ///
 /// `dll` is passed exactly as written in the image; implementations should
 /// compare case-insensitively.
