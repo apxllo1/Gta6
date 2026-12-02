@@ -535,3 +535,116 @@ mod preservation_tests {
         assert_eq!(after_call.rflags, 0x246);
     }
 }
+
+
+/// Data-only description of one guest call/return transition.
+///
+/// This records the caller's preserved registers and the synthetic return
+/// address. It does not write the return address to guest memory, execute CALL
+/// or RET, or transfer control to either address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestCallTransition {
+    pub stack: GuestStackLayout,
+    pub callee_entry: u64,
+    pub return_address: u64,
+    preserved: GuestNonVolatileSnapshot,
+}
+
+impl GuestCallTransition {
+    /// Prepare a call transition from the caller's current register state.
+    ///
+    /// The caller's RSP must match a valid pre-CALL stack layout. The callee
+    /// and return addresses are recorded as guest virtual addresses only.
+    pub fn begin(
+        caller: &GuestRegisterState,
+        frame: &GuestCallFrame,
+        callee_entry: u64,
+        return_address: u64,
+    ) -> Result<Self> {
+        let caller_rsp = caller.gpr[GuestGpr::Rsp as usize];
+        let stack = GuestStackLayout::for_call(caller_rsp, frame)?;
+        Ok(Self {
+            stack,
+            callee_entry,
+            return_address,
+            preserved: caller.snapshot_nonvolatile(),
+        })
+    }
+
+    /// Represent entering the callee by updating RIP and RSP in the model.
+    ///
+    /// The return-address slot is described by stack, but guest memory is
+    /// not modified and the callee is not executed.
+    pub fn enter_callee(&self, registers: &mut GuestRegisterState) {
+        registers.gpr[GuestGpr::Rsp as usize] = self.stack.callee_entry_rsp;
+        registers.rip = self.callee_entry;
+    }
+
+    /// Represent RET by restoring nonvolatile registers and the continuation.
+    ///
+    /// Volatile registers, including RAX and XMM0 return values, are left as
+    /// supplied by the modeled callee. RFLAGS is also left untouched.
+    pub fn return_from_callee(&self, registers: &mut GuestRegisterState) {
+        registers.restore_nonvolatile(&self.preserved);
+        registers.rip = self.return_address;
+    }
+}
+
+#[cfg(test)]
+mod call_transition_tests {
+    use super::*;
+
+    #[test]
+    fn models_callee_entry_and_return_without_clobbering_return_values() {
+        let frame = marshal_windows_x64(&[
+            GuestScalarArg::Integer(1),
+            GuestScalarArg::Integer(2),
+            GuestScalarArg::Integer(3),
+            GuestScalarArg::Integer(4),
+            GuestScalarArg::Integer(5),
+        ])
+        .unwrap();
+        let mut caller = GuestRegisterState::default();
+        caller.gpr[GuestGpr::Rsp as usize] = 0x20_000;
+        caller.gpr[GuestGpr::Rbx as usize] = 0xaaaa;
+        caller.gpr[GuestGpr::R15 as usize] = 0xbbbb;
+        caller.xmm[6] = [0x66; 16];
+
+        let transition =
+            GuestCallTransition::begin(&caller, &frame, 0x40_000, 0x30_000).unwrap();
+        assert_eq!(transition.stack.callee_entry_rsp, 0x1_fff8);
+
+        let mut callee = caller.clone();
+        transition.enter_callee(&mut callee);
+        assert_eq!(callee.rip, 0x40_000);
+        assert_eq!(callee.gpr[GuestGpr::Rsp as usize], 0x1_fff8);
+
+        // Model a callee that changes preserved and volatile state and returns
+        // an integer in RAX plus an f64 bit pattern in XMM0.
+        callee.gpr[GuestGpr::Rbx as usize] = 0xdead;
+        callee.gpr[GuestGpr::R15 as usize] = 0xbeef;
+        callee.xmm[6] = [0xad; 16];
+        callee.gpr[GuestGpr::Rax as usize] = 0x1234;
+        callee.xmm[0] = [0x42; 16];
+        callee.rflags = 0x246;
+
+        transition.return_from_callee(&mut callee);
+
+        assert_eq!(callee.rip, 0x30_000);
+        assert_eq!(callee.gpr[GuestGpr::Rsp as usize], 0x20_000);
+        assert_eq!(callee.gpr[GuestGpr::Rbx as usize], 0xaaaa);
+        assert_eq!(callee.gpr[GuestGpr::R15 as usize], 0xbbbb);
+        assert_eq!(callee.xmm[6], [0x66; 16]);
+        assert_eq!(callee.gpr[GuestGpr::Rax as usize], 0x1234);
+        assert_eq!(callee.xmm[0], [0x42; 16]);
+        assert_eq!(callee.rflags, 0x246);
+    }
+
+    #[test]
+    fn rejects_a_caller_stack_pointer_that_does_not_match_the_layout() {
+        let frame = marshal_windows_x64(&[]).unwrap();
+        let mut caller = GuestRegisterState::default();
+        caller.gpr[GuestGpr::Rsp as usize] = 0x20_008;
+        assert!(GuestCallTransition::begin(&caller, &frame, 0x40_000, 0x30_000).is_err());
+    }
+}
