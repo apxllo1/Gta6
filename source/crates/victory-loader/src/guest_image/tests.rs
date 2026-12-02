@@ -231,6 +231,7 @@ fn maps_image_sections_into_shared_address_space_with_pe_permissions() {
     assert_eq!(space.permissions_at(PREFERRED + 0x2000), Some(GuestMemoryPermissions::READ_WRITE));
     space.write(PREFERRED + 0x2000, &[0x5a]).unwrap();
     assert_eq!(space.read(PREFERRED + 0x2000, 1).unwrap(), &[0x5a]);
+    assert_eq!(space.read(PREFERRED + 0x2001, 1).unwrap(), &[0x66]);
     assert!(space.read(PREFERRED + 0x1800, 1).is_err(), "image gaps stay unmapped");
 }
 
@@ -264,6 +265,8 @@ fn syncs_post_mapping_import_binding_into_shared_address_space() {
     assert_eq!(space.read(PREFERRED + 0x1010, 8).unwrap(), &[0; 8]);
     // Simulate a guest/runtime write that synchronization must preserve.
     space.write(PREFERRED + 0x2000, &[0x5a]).unwrap();
+    // A loader-side data write is also tracked and published.
+    image.write_guest(PREFERRED + 0x2001, &[0x66]).unwrap();
 
     let report = image.bind_imports(&TestResolver).unwrap();
     assert_eq!(report.hle, 1);
