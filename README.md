@@ -49,6 +49,8 @@ The submodule is not built by our workspace or CI and contains no game payload. 
 
 We also pin [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) at `third_party/mandy` as a reference for Xbox GFX10 shader decoding, IR and translation semantics. Its current shader crate emits DXIL for D3D12, not SPIR-V/MSL, so it is not a drop-in Metal compiler. The detailed notes distinguish the D3D12 DXIL emitter from Mandy-MacOS's separate RDNA2-to-SPIR-V translator and SPIR-V-to-MSL toolchain, and explain the remaining integration boundary.
 
+We also pin [G6Recomp](https://github.com/zsy-miao/G6Recomp) at `third_party/g6recomp` as a source reference. The original Kajcsi repository URL now resolves through the maintained `zsy-miao/G6Recomp` repository; this pin is `82ccaa5d4b3f`. G6Recomp is GPL-3.0-or-later and targets Windows x64 with Direct3D 12. Its README says it is early development and not playable, and it contains no game code, data, or assets. It is not a macOS build dependency or a drop-in ARM64/Metal runtime. We will compare its loader, import, memory, analysis and GPU semantics with our Rust implementation before porting individual code, retaining original notices and licences.
+
 ## my PC
 
 | | |
