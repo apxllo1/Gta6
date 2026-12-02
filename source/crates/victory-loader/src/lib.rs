@@ -31,6 +31,7 @@ pub mod frame_rate;
 pub mod guest_abi;
 pub mod guest_cpu;
 pub mod guest_image;
+pub mod guest_memory;
 pub mod prepare;
 pub(crate) mod publish;
 pub mod resolution;
