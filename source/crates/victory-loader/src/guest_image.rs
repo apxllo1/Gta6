@@ -11,7 +11,6 @@ use crate::{ImportResolver, Provenance, Resolution};
 // Avoid committing arbitrarily large allocations based on an image header.
 const MAX_IMAGE_BYTES: usize = 1 << 30;
 
-#[derive(Debug)]
 /// Summary of the host bridge addresses written into a mapped guest image.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct GuestBindReport {
@@ -27,6 +26,7 @@ pub struct GuestMissingImport {
     pub symbol: String,
 }
 
+#[derive(Debug)]
 pub struct GuestImage {
     pub info: ImageInfo,
     /// Guest virtual address, not the host address of the backing buffer.
@@ -37,7 +37,7 @@ pub struct GuestImage {
 
 impl GuestImage {
     /// Use the preferred address unless an alternate guest base is requested.
-    /// Does not bind imports, initialize TLS, or execute the entry point.
+    /// Import binding is a separate explicit step; TLS and entry points are not run.
     pub fn map(original: &[u8], base: Option<u64>) -> Result<Self> {
         let info = ImageInfo::parse(original)?;
         let size = info.size_of_image as usize;
