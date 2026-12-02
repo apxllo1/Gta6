@@ -180,3 +180,165 @@ mod tests {
             .contains("maximum is 64"));
     }
 }
+
+
+/// Scalar return value supported by the current data-only ABI model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestScalarReturn {
+    Integer(u64),
+    F64Bits(u64),
+}
+
+/// Windows x64 scalar return registers after a guest call.
+///
+/// Integer results use RAX; f64 results use XMM0. This is descriptive state
+/// only and does not perform a host call or convert a host return value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GuestReturnRegisters {
+    pub rax: Option<u64>,
+    pub xmm0: Option<u64>,
+}
+
+impl GuestReturnRegisters {
+    /// Represent one supported scalar result in its guest return register.
+    pub fn from_scalar(value: GuestScalarReturn) -> Self {
+        match value {
+            GuestScalarReturn::Integer(bits) => Self {
+                rax: Some(bits),
+                xmm0: None,
+            },
+            GuestScalarReturn::F64Bits(bits) => Self {
+                rax: None,
+                xmm0: Some(bits),
+            },
+        }
+    }
+}
+
+/// Address-level description of a caller stack prepared for one guest call.
+///
+/// caller_rsp is the 16-byte-aligned RSP after the caller has reserved the
+/// outgoing area and immediately before CALL. CALL then places the return
+/// address at callee_entry_rsp = caller_rsp - 8. At callee entry, the home
+/// area starts at [RSP + 8], and the fifth argument starts at [RSP + 40].
+/// Addresses are checked for overflow; this type does not read or write them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuestStackLayout {
+    pub caller_rsp: u64,
+    pub callee_entry_rsp: u64,
+    pub return_address_slot: u64,
+    pub home_space_start: u64,
+    pub first_stack_argument: Option<u64>,
+    pub stack_argument_count: usize,
+    pub allocation_bytes: usize,
+}
+
+impl GuestStackLayout {
+    /// Describe the guest stack addresses for a previously marshalled frame.
+    ///
+    /// The caller's RSP must be 16-byte aligned immediately before CALL.
+    /// This validates address arithmetic only; it does not allocate guest
+    /// memory, store a return address, or modify CPU state.
+    pub fn for_call(caller_rsp: u64, frame: &GuestCallFrame) -> Result<Self> {
+        ensure!(
+            caller_rsp % STACK_ALIGNMENT as u64 == 0,
+            "guest caller RSP must be 16-byte aligned"
+        );
+        let callee_entry_rsp = caller_rsp
+            .checked_sub(8)
+            .context("guest caller RSP cannot hold a return-address slot")?;
+        let first_stack_argument = if frame.stack_argument_count == 0 {
+            None
+        } else {
+            Some(
+                caller_rsp
+                    .checked_add(HOME_SPACE_BYTES as u64)
+                    .context("guest first stack argument address overflows")?,
+            )
+        };
+        if frame.stack_argument_count > 0 {
+            let final_offset = HOME_SPACE_BYTES
+                .checked_add((frame.stack_argument_count - 1) * STACK_SLOT_BYTES)
+                .context("guest final stack argument offset overflows")?;
+            caller_rsp
+                .checked_add(final_offset as u64)
+                .context("guest final stack argument address overflows")?;
+        }
+
+        Ok(Self {
+            caller_rsp,
+            callee_entry_rsp,
+            return_address_slot: callee_entry_rsp,
+            home_space_start: caller_rsp,
+            first_stack_argument,
+            stack_argument_count: frame.stack_argument_count,
+            allocation_bytes: frame.stack_allocation_bytes,
+        })
+    }
+}
+
+#[cfg(test)]
+mod return_and_stack_tests {
+    use super::*;
+
+    #[test]
+    fn scalar_return_values_use_the_expected_guest_register() {
+        assert_eq!(
+            GuestReturnRegisters::from_scalar(GuestScalarReturn::Integer(0x1234)),
+            GuestReturnRegisters {
+                rax: Some(0x1234),
+                xmm0: None,
+            }
+        );
+        assert_eq!(
+            GuestReturnRegisters::from_scalar(GuestScalarReturn::F64Bits(0x3ff0_0000_0000_0000)),
+            GuestReturnRegisters {
+                rax: None,
+                xmm0: Some(0x3ff0_0000_0000_0000),
+            }
+        );
+    }
+
+    #[test]
+    fn describes_aligned_caller_and_callee_stack_addresses() {
+        let frame = marshal_windows_x64(&[
+            GuestScalarArg::Integer(1),
+            GuestScalarArg::Integer(2),
+            GuestScalarArg::Integer(3),
+            GuestScalarArg::Integer(4),
+            GuestScalarArg::Integer(5),
+            GuestScalarArg::Integer(6),
+        ])
+        .unwrap();
+        let layout = GuestStackLayout::for_call(0x1_0000, &frame).unwrap();
+
+        assert_eq!(layout.caller_rsp, 0x1_0000);
+        assert_eq!(layout.callee_entry_rsp, 0x0fff8);
+        assert_eq!(layout.return_address_slot, 0x0fff8);
+        assert_eq!(layout.home_space_start, 0x1_0000);
+        assert_eq!(layout.first_stack_argument, Some(0x1_0020));
+        assert_eq!(layout.stack_argument_count, 2);
+        assert_eq!(layout.allocation_bytes, 48);
+        assert_eq!(layout.callee_entry_rsp + 8, layout.home_space_start);
+    }
+
+    #[test]
+    fn rejects_misaligned_or_overflowing_stack_addresses() {
+        let frame = marshal_windows_x64(&[GuestScalarArg::Integer(1)]).unwrap();
+        assert!(GuestStackLayout::for_call(0x1008, &frame)
+            .unwrap_err()
+            .to_string()
+            .contains("16-byte aligned"));
+        assert!(GuestStackLayout::for_call(0, &frame).is_err());
+
+        let stack_args = marshal_windows_x64(&[
+            GuestScalarArg::Integer(1),
+            GuestScalarArg::Integer(2),
+            GuestScalarArg::Integer(3),
+            GuestScalarArg::Integer(4),
+            GuestScalarArg::Integer(5),
+        ])
+        .unwrap();
+        assert!(GuestStackLayout::for_call(u64::MAX - 15, &stack_args).is_err());
+    }
+}
