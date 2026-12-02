@@ -81,7 +81,10 @@ model also snapshots and restores Windows x64 nonvolatile GPRs (RBX, RBP,
 RSI, RDI, RSP, R12-R15) and XMM6-XMM15 while leaving volatile registers,
 RIP, and RFLAGS untouched. These are data-only models: they do not allocate
 or access a guest stack, capture a live CPU context, call host functions,
-execute guest calls, or provide an ARM64 bridge. See
+execute guest calls, or provide an ARM64 bridge. A synthetic call-transition
+model now records a callee entry and return continuation, restoring the
+nonvolatile subset while retaining modeled RAX/XMM0 return values. It still
+does not write guest stack memory or execute CALL/RET. See
 [native-call-bridge.md](native-call-bridge.md) for the exact limits.
 
 ### Checked guest-image memory access
