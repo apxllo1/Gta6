@@ -262,6 +262,8 @@ fn syncs_post_mapping_import_binding_into_shared_address_space() {
     let mut space = GuestAddressSpace::new();
     image.map_into(&mut space).unwrap();
     assert_eq!(space.read(PREFERRED + 0x1010, 8).unwrap(), &[0; 8]);
+    // Simulate a guest/runtime write that synchronization must preserve.
+    space.write(PREFERRED + 0x2000, &[0x5a]).unwrap();
 
     let report = image.bind_imports(&TestResolver).unwrap();
     assert_eq!(report.hle, 1);
@@ -273,6 +275,7 @@ fn syncs_post_mapping_import_binding_into_shared_address_space() {
         0x1111
     );
     assert_eq!(space.permissions_at(PREFERRED + 0x1010), Some(GuestMemoryPermissions::READ_EXECUTE));
+    assert_eq!(space.read(PREFERRED + 0x2000, 1).unwrap(), &[0x5a]);
 }
 
 #[test]
