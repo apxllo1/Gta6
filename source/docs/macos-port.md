@@ -118,3 +118,11 @@ separate byte vector. Its stack region is mapped read/write, and call-frame
 writes and return-address reads use the same checked region access methods.
 GuestImage remains on its own backing buffer, so process-wide image/stack
 unification is not yet complete.
+
+
+GuestImage now has an explicit `map_into` path that copies its headers and
+individual PE sections into GuestAddressSpace. Headers are read-only and
+section permissions come from PE characteristics; gaps remain unmapped and
+writable-executable sections are rejected. The operation is transactional.
+The original GuestImage buffer remains separate, so import patches made after
+mapping are not automatically reflected in the copied address space.
