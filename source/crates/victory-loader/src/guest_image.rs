@@ -35,6 +35,8 @@ pub struct GuestImage {
     bytes: Vec<u8>,
     pub relocation_count: usize,
     headers_size: usize,
+    /// Byte ranges changed by loader-side patching since the image was mapped.
+    dirty_ranges: Vec<std::ops::Range<usize>>,
 }
 
 impl GuestImage {
@@ -132,6 +134,7 @@ impl GuestImage {
             bytes,
             relocation_count,
             headers_size: headers,
+            dirty_ranges: Vec::new(),
         })
     }
 
@@ -174,6 +177,7 @@ impl GuestImage {
 
         for (slot, address) in patches {
             self.bytes[slot..slot + 8].copy_from_slice(&address.to_le_bytes());
+            self.dirty_ranges.push(slot..slot + 8);
         }
         Ok(report)
     }
@@ -225,49 +229,22 @@ impl GuestImage {
         Ok(())
     }
 
-    /// Refresh an image that was previously copied into a guest address space.
+    /// Publish loader-modified image bytes into a previously mapped address space.
     ///
-    /// This is intended for loader-side changes such as IAT import binding
-    /// performed after map_into. Every header/section region must already exist
-    /// at the exact base with the same size and PE-derived permissions. Updates
-    /// are staged on a clone, so a missing or mismatched region leaves the
-    /// destination address space unchanged. Guest write permissions are not
-    /// bypassed by guest code; this is a host-side loader synchronization API.
+    /// Import binding and write_guest record dirty byte ranges. Only those
+    /// ranges are copied, so synchronization does not overwrite unrelated
+    /// guest-memory changes. Every dirty range must still fit in one mapped
+    /// region. Updates are staged on a clone, so any missing/unmapped range
+    /// leaves the destination unchanged. This is a host-side loader operation
+    /// and can patch guest read-only regions without granting guest write access.
     pub fn sync_into(&self, address_space: &mut GuestAddressSpace) -> Result<()> {
         let mut staged = address_space.clone();
-        staged.replace_mapped_region_bytes(
-            self.base,
-            &self.bytes[..self.headers_size],
-            GuestMemoryPermissions::READ_ONLY,
-        ).context("synchronizing guest image headers")?;
-
-        const IMAGE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
-        const IMAGE_SCN_MEM_READ: u32 = 0x4000_0000;
-        const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
-
-        for section in &self.info.sections {
-            let length = match section.virtual_size {
-                0 => section.file_size,
-                size => size,
-            } as usize;
-            if length == 0 {
-                continue;
-            }
-            let start = section.rva as usize;
-            let end = start.checked_add(length).context("section guest range overflows")?;
-            ensure!(end <= self.bytes.len(), "section '{}' exceeds mapped image bytes", section.name);
-            let flags = section.characteristics;
-            let permissions = GuestMemoryPermissions {
-                read: flags & IMAGE_SCN_MEM_READ != 0,
-                write: flags & IMAGE_SCN_MEM_WRITE != 0,
-                execute: flags & IMAGE_SCN_MEM_EXECUTE != 0,
-            };
-            let base = self.base.checked_add(section.rva as u64)
-                .context("section guest base overflows")?;
-            staged.replace_mapped_region_bytes(base, &self.bytes[start..end], permissions)
-                .with_context(|| format!("synchronizing guest section '{}'", section.name))?;
+        for range in &self.dirty_ranges {
+            let address = self.base.checked_add(range.start as u64)
+                .context("dirty guest image address overflows")?;
+            staged.replace_mapped_bytes(address, &self.bytes[range.clone()])
+                .with_context(|| format!("synchronizing guest image bytes at RVA {:#x}", range.start))?;
         }
-
         *address_space = staged;
         Ok(())
     }
@@ -288,7 +265,10 @@ impl GuestImage {
     /// checks only that the complete write is inside the mapped image.
     pub fn write_guest(&mut self, address: u64, data: &[u8]) -> Result<()> {
         let range = self.guest_range(address, data.len())?;
-        self.bytes[range].copy_from_slice(data);
+        self.bytes[range.clone()].copy_from_slice(data);
+        if !range.is_empty() {
+            self.dirty_ranges.push(range);
+        }
         Ok(())
     }
 
