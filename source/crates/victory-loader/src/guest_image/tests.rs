@@ -192,3 +192,26 @@ fn refuses_misaligned_or_out_of_range_iat_slots() {
     image.info.imports[0].entries[0].iat_slot_rva = 0x3000;
     assert!(image.bind_imports(&TestResolver).unwrap_err().to_string().contains("outside the mapped image"));
 }
+
+#[test]
+fn reads_and_writes_only_inside_the_guest_image_range() {
+    let original = fixture();
+    let mut image = GuestImage::map(&original, None).unwrap();
+    assert_eq!(image.read_guest(PREFERRED + 0x1000, 1).unwrap(), &[0xc3]);
+
+    image.write_guest(PREFERRED + 0x1000, &[0x90, 0x90]).unwrap();
+    assert_eq!(image.read_guest(PREFERRED + 0x1000, 2).unwrap(), &[0x90, 0x90]);
+
+    // A zero-length range exactly at the end is valid; non-empty access is not.
+    assert!(image.read_guest(PREFERRED + 0x3000, 0).unwrap().is_empty());
+    assert!(image.read_guest(PREFERRED + 0x3000, 1).is_err());
+    assert!(image.write_guest(PREFERRED + 0x2fff, &[1, 2]).is_err());
+}
+
+#[test]
+fn rejects_guest_addresses_outside_the_mapped_image() {
+    let mut image = GuestImage::map(&fixture(), None).unwrap();
+    assert!(image.read_guest(PREFERRED - 1, 1).unwrap_err().to_string().contains("below"));
+    assert!(image.read_guest(u64::MAX, 1).is_err());
+    assert!(image.write_guest(u64::MAX, &[1]).is_err());
+}
