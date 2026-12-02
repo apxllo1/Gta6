@@ -1,0 +1,89 @@
+# Native guest-to-host call boundary
+
+## Status
+
+This document defines the contract required before a portable guest image can
+call runtime imports on Apple silicon. It is an interface and implementation
+plan, **not an implemented ARM64 call bridge**.
+
+The portable ImportResolver currently returns an address and a provenance
+(Hle, Host, or Title). GuestImage::bind_imports validates IAT slot locations
+and writes those addresses into its byte buffer. It does not check the machine
+code at an address, establish an ABI adapter, allocate executable memory, or
+call the target.
+
+## The critical distinction
+
+An IAT address is a *guest-callable target*, not merely a pointer to a host
+function. A translated x86-64 call cannot safely jump directly to an arbitrary
+ARM64 C/Rust function pointer. The bridge must adapt the guest call state to
+the native platform ABI and return the result to the translated guest state.
+
+The current Windows implementation can bind host exports because its runtime
+executes the original x86-64 code using the Windows x64 ABI. That does not
+establish an equivalent path on macOS. The victory-hle host pass-through
+module deliberately resolves no host exports on non-Windows platforms today.
+Its console HLE registry is a separate source of implementations; it also
+needs an explicitly supported guest-call entry convention before being
+invoked by an ARM64 translator.
+
+## Required call contract
+
+A native bridge must define and test, rather than assume:
+
+- guest argument placement, including integer and floating-point/vector
+  registers and stack-passed arguments;
+- guest return-value placement for integer, floating-point, vector, and
+  aggregate results;
+- guest stack alignment, shadow/home space, stack arguments, and return
+  address handling;
+- caller- and callee-preserved guest registers, including vector state;
+- x86-64 flags and direction state where observable across a call;
+- ARM64 host register preservation and platform-reserved registers;
+- variadic calls, callbacks from host code into guest code, and re-entrancy;
+- exception/unwind behavior and thread-local state;
+- pointer-width, guest-memory validation, and any required structure
+  marshalling.
+
+The bridge must not silently treat a guest pointer as a host pointer. Guest
+memory access must go through the guest address-space translation and
+validation layer. Host callbacks must re-enter through a defined guest
+dispatcher rather than jumping to an untranslated guest address.
+
+## Proposed implementation stages
+
+1. **Specify a narrow call ABI.** Start with a small set of fixed signatures
+   and explicit argument/result types. Do not claim general Windows x64 ABI
+   support from a few scalar tests.
+2. **Add a guest-call target abstraction.** Distinguish a native host function
+   from a guest-callable trampoline in the resolver/runtime interfaces.
+   Only the execution backend should create or register trampoline addresses.
+3. **Build a non-executable test dispatcher first.** Test register/stack
+   marshalling as data, including preserved-register rules and invalid guest
+   pointers, without calling arbitrary addresses.
+4. **Add the ARM64 trampoline backend.** Establish executable-memory
+   permissions, instruction-cache synchronization, lifetime/ownership, and
+   safe teardown only after the dispatcher contract is covered.
+5. **Test callbacks and failure paths.** Exercise re-entry, missing imports,
+   unsupported signatures, and host errors with synthetic functions.
+6. **Integrate HLE selectively.** Port one well-understood API at a time and
+   keep host pass-through disabled until a macOS implementation explicitly
+   supplies the bridge contract.
+
+## Acceptance criteria
+
+A bridge milestone is not complete until synthetic tests demonstrate correct
+argument and result marshalling, stack alignment, preserved registers, guest
+memory bounds checks, callback re-entry, and deterministic rejection of
+unsupported signatures. Tests must run on Apple silicon CI. The existing
+single-register guest_cpu::lower_leaf test is not evidence of call ABI support.
+
+## Current project boundary
+
+- GuestImage::bind_imports is a portable IAT data-patching primitive;
+- ImportResolver returns addresses but does not itself adapt calling
+  conventions;
+- the non-Windows victory-hle host resolver returns no host addresses;
+- no ARM64 import trampoline, guest callback dispatcher, or general guest
+  function-call ABI is implemented;
+- the game title is not runnable through this path.
