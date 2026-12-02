@@ -76,8 +76,11 @@ layout model: positional integer and f64 registers, the 32-byte home area,
 stack arguments after position four, and 16-byte outgoing stack-allocation
 rounding. It also describes scalar return placement (RAX for integer values,
 XMM0 for f64 bit patterns) and validates the address layout for a caller RSP,
-return-address slot, home area, and first stack argument. These are data-only
-models: they do not allocate or access a guest stack, call host functions,
+return-address slot, home area, and first stack argument. The register-state
+model also snapshots and restores Windows x64 nonvolatile GPRs (RBX, RBP,
+RSI, RDI, RSP, R12-R15) and XMM6-XMM15 while leaving volatile registers,
+RIP, and RFLAGS untouched. These are data-only models: they do not allocate
+or access a guest stack, capture a live CPU context, call host functions,
 execute guest calls, or provide an ARM64 bridge. See
 [native-call-bridge.md](native-call-bridge.md) for the exact limits.
 
