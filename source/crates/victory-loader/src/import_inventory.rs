@@ -377,6 +377,7 @@ mod tests {
             GuestImportProvider::Unresolved
         );
     }
+
     fn synthetic_image(imports: Vec<ImportModule>, delay_imports: Vec<ImportModule>) -> ImageInfo {
         ImageInfo {
             machine: victory_pe::MACHINE_AMD64,
@@ -502,5 +503,4 @@ mod tests {
             GuestImportProvider::Unresolved
         );
     }
-
 }
