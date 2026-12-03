@@ -172,7 +172,7 @@ mod tests {
             &modules,
             &[],
         );
-        assert_eq!(provider, GuestImportProvider::TitleExport { module_id: GuestModuleId::from_test_id(7), export_rva: 0x1234 });
+        assert_eq!(provider, GuestImportProvider::TitleExport { module_id: GuestModuleId::from_raw(7), export_rva: 0x1234 });
     }
 
     #[test]
@@ -180,7 +180,7 @@ mod tests {
         let modules = [guest_module(2, "ordinal.dll", vec![named_export("Named", 42, 0x2000)])];
         assert_eq!(
             classify_provider("ordinal.dll", &ImportSymbol::Ordinal(42), &modules, &[]),
-            GuestImportProvider::TitleExport { module_id: GuestModuleId::from_test_id(2), export_rva: 0x2000 }
+            GuestImportProvider::TitleExport { module_id: GuestModuleId::from_raw(2), export_rva: 0x2000 }
         );
     }
 
