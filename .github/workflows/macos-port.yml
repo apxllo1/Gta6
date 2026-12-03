@@ -31,11 +31,12 @@ jobs:
         run: rustup toolchain install
       - name: Check formatting of guest module lifecycle changes
         run: rustfmt --check crates/victory-loader/src/module_registry.rs crates/victory-loader/src/import_inventory.rs crates/victory-loader/src/guest_call.rs
-      - name: Verify Windows host crates are absent from the macOS dependency graph
+      - name: Audit the complete macOS dependency graph for Windows host crates
         run: |
-          cargo tree --locked --target aarch64-apple-darwin > /tmp/gta6-macos-deps.txt
-          if grep -Eq '(^| )(windows|windows-core|windows-sys) v[0-9]' /tmp/gta6-macos-deps.txt; then
+          cargo tree --locked --all-features --edges all --target aarch64-apple-darwin > /tmp/gta6-macos-deps.txt
+          if grep -Eq '(^|[[:space:]])windows([_-][[:alnum:]_-]*)?[[:space:]]+v[0-9]' /tmp/gta6-macos-deps.txt; then
             echo "Windows host crates entered the macOS dependency graph" >&2
+            grep -E '(^|[[:space:]])windows([_-][[:alnum:]_-]*)?[[:space:]]+v[0-9]' /tmp/gta6-macos-deps.txt >&2
             exit 1
           fi
       - name: Compile and run the native Metal backend smoke test
