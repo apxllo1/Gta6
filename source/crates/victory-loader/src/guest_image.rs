@@ -177,7 +177,7 @@ impl GuestImage {
 
         for (slot, address) in patches {
             self.bytes[slot..slot + 8].copy_from_slice(&address.to_le_bytes());
-            self.dirty_ranges.push(slot..slot + 8);
+            self.record_dirty_range(slot..slot + 8);
         }
         Ok(report)
     }
@@ -267,9 +267,26 @@ impl GuestImage {
         let range = self.guest_range(address, data.len())?;
         self.bytes[range.clone()].copy_from_slice(data);
         if !range.is_empty() {
-            self.dirty_ranges.push(range);
+            self.record_dirty_range(range);
         }
         Ok(())
+    }
+
+    /// Keep dirty spans sorted, disjoint, and non-adjacent.
+    ///
+    /// Merging adjacent spans is safe because sync_into publishes the exact
+    /// backing bytes for the complete merged interval.
+    fn record_dirty_range(&mut self, mut range: std::ops::Range<usize>) {
+        let first = self.dirty_ranges.partition_point(|existing| existing.end < range.start);
+        let mut last = first;
+        while last < self.dirty_ranges.len()
+            && self.dirty_ranges[last].start <= range.end
+        {
+            range.start = range.start.min(self.dirty_ranges[last].start);
+            range.end = range.end.max(self.dirty_ranges[last].end);
+            last += 1;
+        }
+        self.dirty_ranges.splice(first..last, [range]);
     }
 
     fn guest_range(&self, address: u64, length: usize) -> Result<std::ops::Range<usize>> {
