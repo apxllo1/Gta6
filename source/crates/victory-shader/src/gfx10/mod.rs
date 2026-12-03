@@ -702,5 +702,3 @@ mod reference_corpus_tests {
         );
     }
 }
-
-[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
