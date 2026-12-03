@@ -23,8 +23,9 @@ cargo run --locked -p victory -- launcher-check launcher/native-macos.example.to
 
 The command parses a strict, versioned TOML schema, rejects unknown fields,
 and compares the requested host OS/architecture with the current process
-target. The graphics requirement is recorded as Metal, but a target triple is
-not treated as proof that a Metal device is present.
+target. On Apple Silicon macOS it also creates the real Metal backend, which
+acquires the system default Metal device and command queue. This verifies basic
+Metal availability, not device-family requirements or rendering correctness.
 
 ## Current launch gate
 

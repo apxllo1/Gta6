@@ -62,6 +62,7 @@ impl HostFacts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreflightReport {
     pub host_matches: bool,
+    pub metal_device_available: Option<bool>,
     pub native_execution_ready: bool,
     pub blockers: Vec<&'static str>,
 }
@@ -112,18 +113,38 @@ impl RuntimeManifest {
         Ok(())
     }
 
-    pub fn preflight(&self, host: &HostFacts) -> PreflightReport {
+    pub fn preflight(
+        &self,
+        host: &HostFacts,
+        metal_device_available: Option<bool>,
+    ) -> PreflightReport {
         let host_matches = self.host.os == host.os
             && self.host.architecture == host.architecture
             && self.host.graphics == "metal";
+        let mut blockers = Vec::new();
+        if !host_matches {
+            blockers.push(
+                "The current host does not match the manifest's macOS/aarch64/Metal requirement.",
+            );
+        }
+        match metal_device_available {
+            Some(true) => {}
+            Some(false) => {
+                blockers.push("No default Metal device and command queue could be created.")
+            }
+            None => blockers.push("A Metal device probe was not run on this host."),
+        }
+        blockers.push(
+            "The ARM64 guest execution dispatcher is not connected to a native process lifecycle.",
+        );
+        blockers.push(
+            "Xbox HLE services and D3D12.X-to-Metal execution are not wired into native launch.",
+        );
         PreflightReport {
             host_matches,
+            metal_device_available,
             native_execution_ready: false,
-            blockers: vec![
-                "Metal device discovery and capability validation are not implemented.",
-                "The ARM64 guest execution dispatcher is not connected to a native process lifecycle.",
-                "Xbox HLE services and the D3D12.X-to-Metal backend are not integrated for native launch.",
-            ],
+            blockers,
         }
     }
 }
@@ -197,10 +218,11 @@ console = "series-x"
             os: "macos".into(),
             architecture: "aarch64".into(),
         };
-        let report = manifest.preflight(&host);
+        let report = manifest.preflight(&host, Some(true));
         assert!(report.host_matches);
+        assert_eq!(report.metal_device_available, Some(true));
         assert!(!report.native_execution_ready);
-        assert_eq!(report.blockers.len(), 3);
+        assert_eq!(report.blockers.len(), 2);
     }
 
     #[test]
@@ -210,6 +232,6 @@ console = "series-x"
             os: "windows".into(),
             architecture: "x86_64".into(),
         };
-        assert!(!manifest.preflight(&host).host_matches);
+        assert!(!manifest.preflight(&host, None).host_matches);
     }
 }
