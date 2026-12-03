@@ -467,10 +467,14 @@ mod dependency_plan_tests {
             module(1, "first.dll", &[("second.dll", false)]),
             module(2, "second.dll", &[("first.dll", false)]),
             module(3, "independent.dll", &[]),
+            module(4, "dependent.dll", &[("second.dll", false)]),
         ];
         let plan = plan_module_dependencies(&modules, &[]);
         assert_eq!(plan.load_order, [GuestModuleId(3)]);
         assert!(plan.blocked_by_missing.is_empty());
-        assert_eq!(plan.blocked_by_cycle, [GuestModuleId(1), GuestModuleId(2)]);
+        assert_eq!(
+            plan.blocked_by_cycle,
+            [GuestModuleId(1), GuestModuleId(2), GuestModuleId(4)]
+        );
     }
 }
