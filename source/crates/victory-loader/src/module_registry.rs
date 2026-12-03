@@ -422,7 +422,10 @@ mod dependency_plan_tests {
         ];
         let plan = plan_module_dependencies(&modules, &[]);
         assert_eq!(plan.load_order, [GuestModuleId(2)]);
-        assert_eq!(plan.blocked_by_missing, [GuestModuleId(1), GuestModuleId(3)]);
+        assert_eq!(
+            plan.blocked_by_missing,
+            [GuestModuleId(1), GuestModuleId(3)]
+        );
         assert_eq!(
             plan.unresolved,
             [GuestUnresolvedDependency {
