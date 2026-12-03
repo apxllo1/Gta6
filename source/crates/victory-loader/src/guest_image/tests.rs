@@ -283,6 +283,27 @@ fn syncs_post_mapping_import_binding_into_shared_address_space() {
 }
 
 #[test]
+fn coalesces_adjacent_import_binding_slots() {
+    let mut image = GuestImage::map(&fixture(), None).unwrap();
+    image.info.imports = vec![victory_pe::ImportModule {
+        dll: "runtime.dll".into(),
+        entries: vec![
+            named_import("first", 0x1010),
+            named_import("second", 0x1018),
+            named_import("separate", 0x1030),
+        ],
+    }];
+
+    let report = image.bind_imports(&TestResolver).unwrap();
+    assert_eq!(report.hle, 3);
+    assert_eq!(
+        image.dirty_ranges,
+        vec![0x1010..0x1020, 0x1030..0x1038],
+        "adjacent IAT slots coalesce but separated slots remain distinct"
+    );
+}
+
+#[test]
 fn coalesces_overlapping_and_adjacent_loader_dirty_ranges() {
     let mut image = GuestImage::map(&fixture(), None).unwrap();
 
