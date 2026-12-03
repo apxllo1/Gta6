@@ -150,9 +150,9 @@ fn classify_provider(
                     // that ordinal only when every matching record describes
                     // the same non-forwarded RVA.
                     let first_rva = exports[0].rva;
-                    let same_target = exports.iter().all(|export| {
-                        export.rva == first_rva && export.forward.is_none()
-                    });
+                    let same_target = exports
+                        .iter()
+                        .all(|export| export.rva == first_rva && export.forward.is_none());
                     if same_target {
                         first_rva
                     } else {
@@ -206,10 +206,9 @@ fn export_matches(export: &ExportInfo, symbol: &ImportSymbol) -> bool {
 
 fn symbols_match(left: &ImportSymbol, right: &ImportSymbol) -> bool {
     match (left, right) {
-        (
-            ImportSymbol::Name { name: left, .. },
-            ImportSymbol::Name { name: right, .. },
-        ) => left == right,
+        (ImportSymbol::Name { name: left, .. }, ImportSymbol::Name { name: right, .. }) => {
+            left == right
+        }
         (ImportSymbol::Ordinal(left), ImportSymbol::Ordinal(right)) => left == right,
         _ => false,
     }
@@ -432,11 +431,7 @@ mod tests {
                     },
                     0x3008,
                 ),
-                import_module(
-                    "unknown.dll",
-                    ImportSymbol::Ordinal(9),
-                    0x3010,
-                ),
+                import_module("unknown.dll", ImportSymbol::Ordinal(9), 0x3010),
             ],
             vec![import_module(
                 "graphics.dll",
