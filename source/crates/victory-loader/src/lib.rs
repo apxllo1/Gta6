@@ -29,6 +29,7 @@ pub mod guest_abi;
 pub mod guest_cpu;
 pub mod guest_image;
 pub mod guest_memory;
+pub mod module_registry;
 pub mod prepare;
 pub(crate) mod publish;
 pub mod resolution;
@@ -54,6 +55,7 @@ pub use crash::{
 };
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use crash::save_on_crash;
+pub use module_registry::{GuestModuleId, GuestModuleInfo, GuestModuleRegistry};
 pub use prepare::{PrepareError, PreparedImage, prepare};
 pub use resolve::{ImportResolver, Provenance, Resolution};
 #[cfg(all(windows, feature = "diagnostics"))]
