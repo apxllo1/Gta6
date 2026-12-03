@@ -171,8 +171,9 @@ impl GuestAddressSpace {
     /// Unmap every complete region contained in a guest address range.
     ///
     /// The operation is atomic: if the range cuts through any mapped region,
-    /// nothing is removed. Gaps are allowed, which lets a module release its
-    /// headers and independently protected PE sections in one operation.
+    /// nothing is removed. Gaps are allowed for unowned regions. Owned module
+    /// mappings are rejected and must be released through their mapping handle
+    /// so a range operation cannot split a module into partially mapped state.
     pub fn unmap_range(&mut self, base: u64, size: usize) -> Result<usize> {
         ensure!(size > 0, "guest unmap range must be nonzero");
         let size = u64::try_from(size).context("guest unmap size exceeds address width")?;
