@@ -123,3 +123,21 @@ The local Mac checkout currently has G6Recomp initialized at its pinned SHA,
 while the Mandy and Mandy-MacOS submodules remain uninitialized. A recursive
 submodule update stalled during the Mandy clone; no submodule pin was changed.
 
+## Owned guest-image mappings
+
+The portable loader now gives a mapped PE image an explicit ownership handle.
+`GuestAddressSpace::map_owned_regions` commits the headers and independently
+protected sections as one atomic group; `unmap_mapping` removes only regions
+owned by that handle. A module can therefore unload without accidentally
+removing a stack or another module mapped in a gap between its PE sections.
+Handles are monotonic and stale handles are rejected, including after a guest
+virtual address is reused.
+
+`GuestImage::map_into_owned` is the preferred mapping API when a caller needs
+a later unload operation. The older `map_into` API remains for callers that
+need persistent mappings but do not retain an unload handle. This is still a
+byte-backed address-space model: ownership and permissions are validated, but
+the implementation does not reserve OS virtual pages or execute guest code.
+
+The regression suite covers atomic failure, independent neighboring mappings,
+stale-handle rejection, and image unload while preserving a stack mapping.
