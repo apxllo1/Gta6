@@ -134,7 +134,7 @@ model f32 argument classification, vectors or aggregates as arguments/results,
 variadic metadata, actual RSP setup, writing a return address, executing a
 callee, guest pointers, callbacks, or ARM64 host adaptation. The register-state and call-transition types manipulate data only and do not
 capture a live CPU context or execute guest calls. GuestStack now uses GuestAddressSpace for its bounded read/write storage.
-GuestImage can copy its headers and PE sections into GuestAddressSpace with section-derived permissions; its original mapped buffer remains separate from the copied regions. No executable code is generated and no host function is called.
+GuestImage can copy its headers and PE sections into GuestAddressSpace with section-derived permissions; its original mapped buffer remains separate from the copied regions. Loader-side writes and import patches are tracked as sorted, coalesced dirty spans; sync_into stages publication atomically and copies only those spans, preserving unrelated guest writes. No executable code is generated and no host function is called.
 
 
 ## Standalone guest address-space model
