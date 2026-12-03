@@ -512,7 +512,10 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
     let snapshot = registry.export_inventory();
     assert_eq!(snapshot.len(), 1);
     assert_eq!(snapshot[0].id, provider_id);
-    assert_eq!(snapshot[0].exports, provider_image.info.exports);
+    assert_eq!(snapshot[0].exports.len(), 1);
+    assert_eq!(snapshot[0].exports[0].name.as_deref(), Some("CreateDevice"));
+    assert_eq!(snapshot[0].exports[0].ordinal, 7);
+    assert_eq!(snapshot[0].exports[0].rva, Some(0x1080));
 
     let plan = registry.plan_imports_for_image(
         crate::module_registry::GuestModuleId::from_raw(900),
