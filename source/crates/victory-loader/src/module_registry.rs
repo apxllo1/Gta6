@@ -263,11 +263,13 @@ fn plan_module_dependencies(
         {
             match by_name.get(&dependency.name.to_ascii_lowercase()) {
                 Some(&dependency_id) => {
-                    dependents
+                    if dependents
                         .entry(dependency_id)
                         .or_default()
-                        .insert(module.id);
-                    *indegree.entry(module.id).or_default() += 1;
+                        .insert(module.id)
+                    {
+                        *indegree.entry(module.id).or_default() += 1;
+                    }
                 }
                 None if hle_names.contains(&dependency.name.to_ascii_lowercase()) => {
                     externally_provided.push(GuestExternalDependency {
@@ -393,6 +395,22 @@ mod dependency_plan_tests {
         assert!(plan.unresolved.is_empty());
         assert!(plan.blocked_by_missing.is_empty());
         assert!(plan.blocked_by_cycle.is_empty());
+    }
+
+    #[test]
+    fn duplicate_dependency_records_do_not_create_false_cycles() {
+        let modules = [
+            module(
+                1,
+                "game.exe",
+                &[("runtime.dll", false), ("RUNTIME.DLL", false)],
+            ),
+            module(2, "runtime.dll", &[]),
+        ];
+        let plan = plan_module_dependencies(&modules, &[]);
+        assert_eq!(plan.load_order, [GuestModuleId(2), GuestModuleId(1)]);
+        assert!(plan.blocked_by_cycle.is_empty());
+        assert!(plan.unresolved.is_empty());
     }
 
     #[test]
