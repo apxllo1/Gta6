@@ -283,6 +283,23 @@ fn syncs_post_mapping_import_binding_into_shared_address_space() {
 }
 
 #[test]
+fn coalesces_overlapping_and_adjacent_loader_dirty_ranges() {
+    let mut image = GuestImage::map(&fixture(), None).unwrap();
+
+    image.write_guest(PREFERRED + 0x1010, &[1, 2, 3, 4]).unwrap();
+    image.write_guest(PREFERRED + 0x1012, &[5, 6]).unwrap();
+    image.write_guest(PREFERRED + 0x1014, &[7, 8]).unwrap();
+    image.write_guest(PREFERRED + 0x1000, &[9]).unwrap();
+    image.write_guest(PREFERRED + 0x1020, &[10]).unwrap();
+
+    assert_eq!(
+        image.dirty_ranges,
+        vec![0x1000..0x1001, 0x1010..0x1018, 0x1020..0x1021],
+        "overlapping and adjacent writes merge while separated spans remain distinct"
+    );
+}
+
+#[test]
 fn failed_image_sync_is_atomic_when_a_region_does_not_match() {
     let mut image = GuestImage::map(&fixture(), None).unwrap();
     let mut space = GuestAddressSpace::new();
