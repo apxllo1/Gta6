@@ -187,3 +187,13 @@ The planner does not load modules, resolve imports, decide whether an absent
 module should be supplied by HLE, or execute any guest code. Those decisions
 belong to the future loader and import-dispatch layers. Synthetic unit tests
 cover dependency ordering, missing imports, delay-load exclusion, and cycles.
+
+
+The dependency planner also accepts an explicit list of HLE-provided module
+names. Matching is case-insensitive, and only names supplied by the caller are
+treated as externally provided; unknown imports are never guessed to be system
+services. The plan reports these separately in `externally_provided`. This is
+an explicit dependency-graph declaration only: it does not implement an HLE
+service, create a guest module, resolve an import address, or make a module
+executable. The default planner supplies no external names, so all absent
+eager imports remain unresolved and block their importers.
