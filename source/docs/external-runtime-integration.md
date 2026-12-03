@@ -229,3 +229,12 @@ that inventory directly into GuestModuleRegistry is a later integration
 step. Synthetic unit tests cover case-insensitive module matching, named
 exports independent of hint values, ordinal exports, explicit HLE declarations,
 and conservative handling of forwarded, missing, and ambiguous exports.
+
+The module registry now retains each registered image's parsed export table
+alongside its owned mapping. `export_inventory()` provides a snapshot of those
+exports as guest-relative metadata, and `plan_imports_for_image()` classifies
+an image's imports directly against the registry plus caller-supplied explicit
+HLE declarations. This removes the need for callers to manually reconstruct
+the title-module export list. The operation remains read-only: it does not
+write IAT slots, create guest-callable thunks, or invoke any service. Registry
+exports are discarded with the module when it is unloaded.
