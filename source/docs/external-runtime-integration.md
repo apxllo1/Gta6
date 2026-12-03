@@ -147,3 +147,24 @@ its handle so the complete module is removed as one unit. The regression suite
 covers atomic failure, independent neighboring mappings, stale and cross-clone
 handle rejection, range-unmap protection, and image unload while preserving a
 stack mapping.
+
+## Guest process module registry
+
+`victory-loader::GuestModuleRegistry` now owns the process-local inventory of
+registered guest images. Registration maps a `GuestImage` through its owned
+mapping handle and records a stable module ID, display name, guest base, and
+image size. Module names are unique case-insensitively. A mapping conflict
+leaves both the address space and registry unchanged.
+
+Unloading resolves the module ID, removes the complete owned image mapping, and
+then removes the registry entry. If the mapping handle is stale or is not
+present in the supplied address-space snapshot, the registry entry is retained
+for diagnosis. Lookups are available by module ID, case-insensitive name, and
+guest base; iteration is deterministic by module ID.
+
+This is a metadata and byte-backed mapping lifecycle only. It does not yet
+implement PE dependency ordering, import resolution policy, TLS initialization,
+module entry-point calls, thread notifications, or real OS-backed guest pages.
+Those remain separate runtime milestones. The tests use a synthetic PE fixture
+and verify duplicate-name rejection, failed-registration rollback, and unload
+without disturbing a neighboring stack mapping.
