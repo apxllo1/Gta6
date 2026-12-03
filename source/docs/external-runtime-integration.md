@@ -184,7 +184,8 @@ on a module with a missing dependency is also blocked, while unrelated modules
 remain schedulable. Independent modules are ordered by stable module ID.
 
 Modules that remain after topological scheduling are reported separately as
-blocked by dependency cycles; they are not silently appended to the load order.
+blocked by dependency cycles, including downstream importers that depend on a
+cyclic module; they are not silently appended to the load order.
 The planner does not load modules, resolve imports, decide whether an absent
 module should be supplied by HLE, or execute any guest code. Those decisions
 belong to the future loader and import-dispatch layers. Synthetic unit tests
