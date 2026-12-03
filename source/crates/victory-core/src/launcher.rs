@@ -71,8 +71,7 @@ impl RuntimeManifest {
     pub fn load(path: &Path) -> Result<Self> {
         let source = std::fs::read_to_string(path)
             .with_context(|| format!("reading runtime manifest {}", path.display()))?;
-        Self::parse(&source)
-            .with_context(|| format!("parsing runtime manifest {}", path.display()))
+        Self::parse(&source).with_context(|| format!("parsing runtime manifest {}", path.display()))
     }
 
     pub fn parse(source: &str) -> Result<Self> {
@@ -87,7 +86,10 @@ impl RuntimeManifest {
             "unsupported manifest schema version {}",
             self.schema_version
         );
-        anyhow::ensure!(!self.runtime.id.trim().is_empty(), "runtime.id must not be empty");
+        anyhow::ensure!(
+            !self.runtime.id.trim().is_empty(),
+            "runtime.id must not be empty"
+        );
         anyhow::ensure!(
             !self.runtime.version.trim().is_empty(),
             "runtime.version must not be empty"

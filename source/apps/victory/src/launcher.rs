@@ -28,7 +28,10 @@ pub(crate) fn check(path: &Path) -> Result<()> {
 
     let report = manifest.preflight(&host, metal_device_available);
 
-    println!("runtime        {} {}", manifest.runtime.id, manifest.runtime.version);
+    println!(
+        "runtime        {} {}",
+        manifest.runtime.id, manifest.runtime.version
+    );
     println!(
         "guest          {} / {} / {}",
         manifest.guest.platform, manifest.guest.architecture, manifest.guest.console
