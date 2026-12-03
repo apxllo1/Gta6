@@ -48,6 +48,10 @@ pub enum GuestImportProvider {
 pub struct GuestVirtualAddress(u64);
 
 impl GuestVirtualAddress {
+    pub(crate) const fn from_raw(value: u64) -> Self {
+        Self(value)
+    }
+
     /// Return the guest virtual address value.
     pub const fn get(self) -> u64 {
         self.0

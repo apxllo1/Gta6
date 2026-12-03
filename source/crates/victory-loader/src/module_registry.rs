@@ -278,11 +278,10 @@ impl GuestModuleRegistry {
                         .and_then(|module| {
                             let image_end = module.base.checked_add(module.size)?;
                             let address = module.base.checked_add(u64::from(*export_rva))?;
-                            (address < image_end)
-                                .then_some(GuestCallTargetCandidate::TitleExport {
-                                    module_id: *module_id,
-                                    address: GuestVirtualAddress(address),
-                                })
+                            (address < image_end).then_some(GuestCallTargetCandidate::TitleExport {
+                                module_id: *module_id,
+                                address: GuestVirtualAddress::from_raw(address),
+                            })
                         })
                         .unwrap_or(GuestCallTargetCandidate::Unresolved),
                     GuestImportProvider::HleExport { module_name } => {
