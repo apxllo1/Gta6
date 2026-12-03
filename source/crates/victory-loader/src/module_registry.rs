@@ -237,6 +237,24 @@ impl GuestModuleRegistry {
             .collect()
     }
 
+    /// Classify an image's imports against this registry and explicit HLE exports.
+    ///
+    /// This is an inventory operation only: it does not modify IAT slots, create
+    /// guest-callable thunks, or invoke host or guest code.
+    pub fn plan_imports_for_image(
+        &self,
+        importer: GuestModuleId,
+        image: &victory_pe::ImageInfo,
+        hle_modules: &[crate::import_inventory::GuestHleModule],
+    ) -> crate::import_inventory::GuestImportBindingPlan {
+        crate::import_inventory::plan_import_bindings(
+            importer,
+            image,
+            &self.export_inventory(),
+            hle_modules,
+        )
+    }
+
     /// Plan deterministic eager dependency order for the currently registered modules.
     ///
     /// Delay-load imports are intentionally excluded from eager ordering. Missing
