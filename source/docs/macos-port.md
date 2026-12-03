@@ -1,9 +1,22 @@
 # Apple silicon port status
 
-The macOS port has a guest image mapper and a synthetic CPU execution test.
-**Neither runs the title.** `victory run --execute` still requires the existing
-Windows runtime. On Apple silicon the port needs to translate the title's
-x86-64 instructions before it can run them.
+The repository now has a native Apple silicon build workflow at
+[.github/workflows/build.yml](../../.github/workflows/%EF%A3%BFbuild.yml).
+It runs on a real Apple silicon GitHub-hosted macOS runner, verifies the host
+architecture, builds the `aarch64-apple-darwin` CLI, and publishes a staging
+artifact. A production artifact is built from pushes to `main`.
+
+This is a native macOS **CLI build**, not yet a native macOS game runtime or
+`.app` bundle. The guest image mapper and synthetic CPU execution test do not
+run a title. `victory run --execute` is not yet a working native macOS
+execution path. The remaining work is guest x86-64-to-ARM64 execution, Xbox
+system-service implementations, guest-call ABI bridges, and full Metal
+translation/presentation.
+
+The Mac is the host platform. Xbox executable formats and the guest's x86-64
+calling convention remain part of the compatibility target; those guest
+interfaces are not Windows host dependencies. The Mac workflow does not
+install Windows, invoke Wine, or build a Windows executable.
 
 ## Check the loader on a Mac
 
@@ -16,20 +29,7 @@ cargo test --locked -p victory-loader --lib guest_cpu::tests
 cargo run --locked -p victory -- map-guest /path/to/title.exe
 ```
 
-`map-guest` reports the mapped size, guest base, entry address, and how many
-addresses it adjusted. It maps at the preferred base by default. To check
-rebasing, pass `--base` with a different 64 KiB-aligned address (decimal or
-`0x`-prefixed hex). Rebasing requires a usable relocation directory. The
-command does not execute the file, link imports, initialize TLS, or write
-anything to the game directory. The tests generate their own PE images;
-no title files are needed for CI.
-
-The CPU test lowers a synthetic x86-64 function containing `mov`, `add`,
-`sub`, and `ret`, then checks that the emitted ARM64 code returns 43 on Apple
-silicon. It doesn't load user-provided code into the JIT. It covers one
-register and no guest memory, stack, flags, function calls or interop.
-
-### Portable import-binding primitive
+## Portable import-binding primitive
 
 `GuestImage::bind_imports` is now available on non-Windows hosts. It asks the
 existing `ImportResolver` for regular and delay-load imports, writes only
