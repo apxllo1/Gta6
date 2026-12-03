@@ -206,7 +206,7 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
     let mut indegree: BTreeMap<GuestModuleId, usize> =
         modules.iter().map(|module| (module.id, 0)).collect();
     let mut dependents: BTreeMap<GuestModuleId, BTreeSet<GuestModuleId>> = BTreeMap::new();
-    let mut unresolved = Vec::new();
+    let mut unresolved = Vec::new();\n    let mut missing_blocked = BTreeSet::new();
 
     for module in modules {
         for dependency in module.dependencies.iter().filter(|dependency| !dependency.delay_load) {
@@ -287,7 +287,7 @@ mod dependency_plan_tests {
         let plan = plan_module_dependencies(&modules);
         assert_eq!(plan.load_order, [GuestModuleId(3), GuestModuleId(2), GuestModuleId(1)]);
         assert!(plan.unresolved.is_empty());
-        assert!(plan.blocked_by_cycle.is_empty());
+        assert!(plan.blocked_by_missing.is_empty());\n        assert!(plan.blocked_by_cycle.is_empty());
     }
 
     #[test]
@@ -297,7 +297,7 @@ mod dependency_plan_tests {
             module(2, "independent.dll", &[]),
         ];
         let plan = plan_module_dependencies(&modules);
-        assert_eq!(plan.load_order, [GuestModuleId(2), GuestModuleId(1)]);
+        assert_eq!(plan.load_order, [GuestModuleId(2)]);\n        assert_eq!(plan.blocked_by_missing, [GuestModuleId(1)]);
         assert_eq!(plan.unresolved, [GuestUnresolvedDependency {
             importer: GuestModuleId(1), name: "missing.dll".into()
         }]);
@@ -313,6 +313,6 @@ mod dependency_plan_tests {
         ];
         let plan = plan_module_dependencies(&modules);
         assert_eq!(plan.load_order, [GuestModuleId(3)]);
-        assert_eq!(plan.blocked_by_cycle, [GuestModuleId(1), GuestModuleId(2)]);
+        assert!(plan.blocked_by_missing.is_empty());\n        assert_eq!(plan.blocked_by_cycle, [GuestModuleId(1), GuestModuleId(2)]);
     }
 }
