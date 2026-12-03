@@ -130,8 +130,9 @@ The portable loader now gives a mapped PE image an explicit ownership handle.
 protected sections as one atomic group; `unmap_mapping` removes only regions
 owned by that handle. A module can therefore unload without accidentally
 removing a stack or another module mapped in a gap between its PE sections.
-Handles are monotonic and stale handles are rejected, including after a guest
-virtual address is reused.
+Handles use globally unique monotonic identities, including across cloned
+address-space snapshots. Stale or foreign handles are rejected, including
+after a guest virtual address is reused.
 
 `GuestImage::map_into_owned` is the preferred mapping API when a caller needs
 a later unload operation. The older `map_into` API remains for callers that
