@@ -153,10 +153,11 @@ stack mapping.
 `victory-loader::GuestModuleRegistry` now owns the process-local inventory of
 registered guest images. Registration maps a `GuestImage` through its owned
 mapping handle and records a stable module ID, display name, guest base,
-image size, and optional guest entry-point address. The entry point is metadata
-only and is never invoked by the registry. Module names are unique
-case-insensitively. A mapping conflict leaves both the address space and
-registry unchanged.
+image size, optional guest entry-point address, and a deterministic
+inventory of normal and delay-load PE dependencies. The entry point is metadata
+only and is never invoked by the registry; dependency names are recorded, not
+resolved or loaded. Module names are unique case-insensitively. A mapping
+conflict leaves both the address space and registry unchanged.
 
 Unloading resolves the module ID, removes the complete owned image mapping, and
 then removes the registry entry. If the mapping handle is stale or is not
