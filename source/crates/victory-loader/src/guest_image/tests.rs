@@ -231,7 +231,8 @@ fn maps_image_sections_into_shared_address_space_with_pe_permissions() {
     assert_eq!(space.permissions_at(PREFERRED + 0x2000), Some(GuestMemoryPermissions::READ_WRITE));
     space.write(PREFERRED + 0x2000, &[0x5a]).unwrap();
     assert_eq!(space.read(PREFERRED + 0x2000, 1).unwrap(), &[0x5a]);
-    assert_eq!(space.read(PREFERRED + 0x2001, 1).unwrap(), &[0x66]);
+    // .bss has no file-backed bytes, so the untouched neighbor remains zero-filled.
+    assert_eq!(space.read(PREFERRED + 0x2001, 1).unwrap(), &[0x00]);
     assert!(space.read(PREFERRED + 0x1800, 1).is_err(), "image gaps stay unmapped");
 }
 
