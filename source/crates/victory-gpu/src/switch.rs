@@ -10,11 +10,6 @@ fn value_is_on(value: Option<&OsStr>) -> bool {
     value.is_some_and(|v| v != "0")
 }
 
-/// Whether the environment variable `name` switches something on.
-pub(crate) fn on(name: &str) -> bool {
-    value_is_on(std::env::var_os(name).as_deref())
-}
-
 /// A switch that is on unless its variable is `0`, read once; with
 /// `VICTORY_AB` naming it (diagnostics builds, `crate::ab`), on and off while
 /// the title runs.
