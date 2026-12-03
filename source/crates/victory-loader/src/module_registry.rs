@@ -195,7 +195,6 @@ impl GuestModuleRegistry {
         self.modules.values().map(|module| &module.info)
     }
 
-
     /// Plan deterministic eager dependency order for the currently registered modules.
     ///
     /// Delay-load imports are intentionally excluded from eager ordering. Missing
@@ -230,10 +229,17 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
     let mut missing_blocked = BTreeSet::new();
 
     for module in modules {
-        for dependency in module.dependencies.iter().filter(|dependency| !dependency.delay_load) {
+        for dependency in module
+            .dependencies
+            .iter()
+            .filter(|dependency| !dependency.delay_load)
+        {
             match by_name.get(&dependency.name.to_ascii_lowercase()) {
                 Some(&dependency_id) => {
-                    dependents.entry(dependency_id).or_default().insert(module.id);
+                    dependents
+                        .entry(dependency_id)
+                        .or_default()
+                        .insert(module.id);
                     *indegree.entry(module.id).or_default() += 1;
                 }
                 None => {
@@ -248,8 +254,11 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
     }
 
     unresolved.sort_by(|left, right| {
-        left.importer.cmp(&right.importer)
-            .then(left.name.to_ascii_lowercase().cmp(&right.name.to_ascii_lowercase()))
+        left.importer.cmp(&right.importer).then(
+            left.name
+                .to_ascii_lowercase()
+                .cmp(&right.name.to_ascii_lowercase()),
+        )
     });
 
     // Exclude modules with missing dependencies and all eager importers that
@@ -266,7 +275,8 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
         }
     }
 
-    let mut ready: BTreeSet<_> = indegree.iter()
+    let mut ready: BTreeSet<_> = indegree
+        .iter()
         .filter_map(|(&id, &degree)| {
             (degree == 0 && !blocked_by_missing.contains(&id)).then_some(id)
         })
@@ -288,7 +298,8 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
     }
 
     let scheduled: BTreeSet<_> = load_order.iter().copied().collect();
-    let blocked_by_cycle = indegree.keys()
+    let blocked_by_cycle = indegree
+        .keys()
         .filter(|id| !scheduled.contains(id) && !blocked_by_missing.contains(id))
         .copied()
         .collect();
@@ -312,21 +323,32 @@ mod dependency_plan_tests {
             base: id * 0x1000,
             size: 0x1000,
             entry_point: None,
-            dependencies: dependencies.iter().map(|(name, delay_load)| {
-                GuestModuleDependency { name: (*name).into(), delay_load: *delay_load }
-            }).collect(),
+            dependencies: dependencies
+                .iter()
+                .map(|(name, delay_load)| GuestModuleDependency {
+                    name: (*name).into(),
+                    delay_load: *delay_load,
+                })
+                .collect(),
         }
     }
 
     #[test]
     fn orders_registered_eager_dependencies_and_ignores_delay_loads() {
         let modules = [
-            module(1, "game.exe", &[("graphics.dll", false), ("optional.dll", true)]),
+            module(
+                1,
+                "game.exe",
+                &[("graphics.dll", false), ("optional.dll", true)],
+            ),
             module(2, "graphics.dll", &[("runtime.dll", false)]),
             module(3, "runtime.dll", &[]),
         ];
         let plan = plan_module_dependencies(&modules);
-        assert_eq!(plan.load_order, [GuestModuleId(3), GuestModuleId(2), GuestModuleId(1)]);
+        assert_eq!(
+            plan.load_order,
+            [GuestModuleId(3), GuestModuleId(2), GuestModuleId(1)]
+        );
         assert!(plan.unresolved.is_empty());
         assert!(plan.blocked_by_missing.is_empty());
         assert!(plan.blocked_by_cycle.is_empty());
@@ -341,9 +363,13 @@ mod dependency_plan_tests {
         let plan = plan_module_dependencies(&modules);
         assert_eq!(plan.load_order, [GuestModuleId(2)]);
         assert_eq!(plan.blocked_by_missing, [GuestModuleId(1)]);
-        assert_eq!(plan.unresolved, [GuestUnresolvedDependency {
-            importer: GuestModuleId(1), name: "missing.dll".into()
-        }]);
+        assert_eq!(
+            plan.unresolved,
+            [GuestUnresolvedDependency {
+                importer: GuestModuleId(1),
+                name: "missing.dll".into()
+            }]
+        );
         assert!(plan.blocked_by_cycle.is_empty());
     }
 
