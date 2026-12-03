@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use victory_pe::{ImageInfo, layout};
 
 use crate::{ImportResolver, Provenance, Resolution};
-use crate::guest_memory::{GuestAddressSpace, GuestMemoryPermissions};
+use crate::guest_memory::{GuestAddressSpace, GuestMappingHandle, GuestMemoryPermissions};
 
 // Avoid committing arbitrarily large allocations based on an image header.
 const MAX_IMAGE_BYTES: usize = 1 << 30;
@@ -188,19 +188,29 @@ impl GuestImage {
     /// IMAGE_SCN_MEM_READ/WRITE/EXECUTE metadata. Gaps remain unmapped, and
     /// writable-executable sections are rejected by GuestAddressSpace.
     /// This copies bytes; it does not share the image's backing allocation.
+    ///
+    /// Use map_into_owned when the caller needs to unload this image without
+    /// affecting unrelated regions in the same address space.
     pub fn map_into(&self, address_space: &mut GuestAddressSpace) -> Result<()> {
-        // Stage mappings on a clone so a conflict in a later section cannot
-        // leave only the headers or a subset of sections mapped.
-        let mut staged = address_space.clone();
-        staged.map_bytes(
-            self.base,
-            self.bytes[..self.headers_size].to_vec(),
-            GuestMemoryPermissions::READ_ONLY,
-        )?;
+        self.map_into_owned(address_space).map(|_| ())
+    }
 
+    /// Map the image as one owned group and return its unload handle.
+    ///
+    /// The headers and all PE sections are committed atomically. The returned
+    /// handle removes only these image regions; stacks and other modules remain
+    /// mapped even if their addresses lie between this image's sections.
+    pub fn map_into_owned(&self, address_space: &mut GuestAddressSpace) -> Result<GuestMappingHandle> {
         const IMAGE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
         const IMAGE_SCN_MEM_READ: u32 = 0x4000_0000;
         const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
+
+        let mut regions = Vec::with_capacity(self.info.sections.len() + 1);
+        regions.push((
+            self.base,
+            self.bytes[..self.headers_size].to_vec(),
+            GuestMemoryPermissions::READ_ONLY,
+        ));
 
         for section in &self.info.sections {
             let length = match section.virtual_size {
@@ -219,14 +229,14 @@ impl GuestImage {
                 write: flags & IMAGE_SCN_MEM_WRITE != 0,
                 execute: flags & IMAGE_SCN_MEM_EXECUTE != 0,
             };
-            staged.map_bytes(
+            regions.push((
                 self.base.checked_add(section.rva as u64).context("section guest base overflows")?,
                 self.bytes[start..end].to_vec(),
                 permissions,
-            ).with_context(|| format!("mapping guest section '{}'", section.name))?;
+            ));
         }
-        *address_space = staged;
-        Ok(())
+
+        address_space.map_owned_regions(regions)
     }
 
     /// Publish loader-modified image bytes into a previously mapped address space.
