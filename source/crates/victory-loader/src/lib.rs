@@ -28,6 +28,7 @@ pub mod frame_rate;
 pub mod guest_abi;
 pub mod guest_cpu;
 pub mod guest_image;
+pub mod import_inventory;
 pub mod guest_memory;
 pub mod module_registry;
 pub mod prepare;
@@ -55,6 +56,10 @@ pub use crash::{
 };
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use crash::save_on_crash;
+pub use import_inventory::{
+    GuestExportModule, GuestHleExport, GuestHleModule, GuestImportBinding,
+    GuestImportBindingPlan, GuestImportProvider, plan_import_bindings,
+};
 pub use module_registry::{
     GuestDependencyPlan, GuestExternalDependency, GuestModuleDependency, GuestModuleId,
     GuestModuleInfo, GuestModuleRegistry, GuestUnresolvedDependency,
