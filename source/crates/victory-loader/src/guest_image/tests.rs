@@ -390,7 +390,7 @@ fn module_registry_tracks_image_identity_and_unloads_only_its_owned_regions() {
     space.map_zeroed(0x7000_0000, 0x1000, GuestMemoryPermissions::READ_WRITE).unwrap();
     let mut registry = GuestModuleRegistry::default();
 
-    let id = registry.register_image(&mut space, "Example.DLL", &image).unwrap();
+    let id = registry.register_image(&mut space, "  Example.DLL  ", &image).unwrap();
     assert_eq!(registry.len(), 1);
     assert_eq!(registry.get(id).unwrap().base, PREFERRED);
     assert_eq!(registry.get(id).unwrap().size, 0x3000);
