@@ -146,11 +146,11 @@ impl GuestModuleRegistry {
             .get(&id)
             .context("guest module is not registered")?;
         address_space.unmap_mapping(module.mapping)?;
-        Ok(self
+        let removed = self
             .modules
             .remove(&id)
-            .expect("module was checked above")
-            .info)
+            .context("guest module disappeared during unload")?;
+        Ok(removed.info)
     }
 
     pub fn get(&self, id: GuestModuleId) -> Option<&GuestModuleInfo> {
