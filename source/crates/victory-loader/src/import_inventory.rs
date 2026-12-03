@@ -137,16 +137,31 @@ fn classify_provider(
             return GuestImportProvider::Unresolved;
         }
 
-        let mut exports = module
+        let exports: Vec<_> = module
             .exports
             .iter()
-            .filter(|export| export_matches(export, symbol));
-        if let Some(export) = exports.next() {
-            // Forwarded or duplicate exports require another explicit policy.
-            if exports.next().is_some() {
-                return GuestImportProvider::Unresolved;
-            }
-            if let Some(export_rva) = export.rva {
+            .filter(|export| export_matches(export, symbol))
+            .collect();
+        if !exports.is_empty() {
+            let export_rva = match symbol {
+                ImportSymbol::Name { .. } if exports.len() == 1 => exports[0].rva,
+                ImportSymbol::Ordinal(_) => {
+                    // Multiple names may legally alias one ordinal. Accept
+                    // that ordinal only when every matching record describes
+                    // the same non-forwarded RVA.
+                    let first_rva = exports[0].rva;
+                    let same_target = exports.iter().all(|export| {
+                        export.rva == first_rva && export.forward.is_none()
+                    });
+                    if same_target {
+                        first_rva
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            if let Some(export_rva) = export_rva {
                 return GuestImportProvider::TitleExport {
                     module_id: module.id,
                     export_rva,
@@ -258,6 +273,25 @@ mod tests {
             GuestImportProvider::TitleExport {
                 module_id: GuestModuleId::from_raw(2),
                 export_rva: 0x2000,
+            }
+        );
+    }
+
+    #[test]
+    fn ordinal_import_accepts_multiple_names_for_the_same_export_target() {
+        let module = guest_module(
+            4,
+            "aliases.dll",
+            vec![
+                named_export("FirstAlias", 12, 0x2400),
+                named_export("SecondAlias", 12, 0x2400),
+            ],
+        );
+        assert_eq!(
+            classify_provider("aliases.dll", &ImportSymbol::Ordinal(12), &[module], &[]),
+            GuestImportProvider::TitleExport {
+                module_id: GuestModuleId::from_raw(4),
+                export_rva: 0x2400,
             }
         );
     }
