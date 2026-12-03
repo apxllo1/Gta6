@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(space.read(0x3000, 1).unwrap(), &[3]);
 
         // Gaps inside the range are fine; every complete region is removed.
-        assert_eq!(space.unmap_range(0x2000, 0x2008).unwrap(), 1);
+        assert_eq!(space.unmap_range(0x2000, 8).unwrap(), 1);
         assert_eq!(space.region_count(), 3);
         assert!(space.read(0x2000, 1).is_err());
         assert_eq!(space.read(0x3000, 1).unwrap(), &[3]);
