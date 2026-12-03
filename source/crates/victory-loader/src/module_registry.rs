@@ -40,7 +40,9 @@ pub struct GuestModuleInfo {
 pub struct GuestDependencyPlan {
     /// Modules ordered so every registered eager dependency precedes its importer.
     pub load_order: Vec<GuestModuleId>,
-    /// Eager imports that are not present in this process registry.
+    /// Eager imports explicitly declared as supplied by the HLE layer.
+    pub externally_provided: Vec<GuestExternalDependency>,
+    /// Eager imports that are neither registered nor explicitly provided.
     pub unresolved: Vec<GuestUnresolvedDependency>,
     /// Modules blocked by absent eager dependencies, including downstream importers.
     pub blocked_by_missing: Vec<GuestModuleId>,
@@ -48,7 +50,16 @@ pub struct GuestDependencyPlan {
     pub blocked_by_cycle: Vec<GuestModuleId>,
 }
 
-/// A required module name that has not been registered in this process.
+/// A dependency explicitly declared as supplied by an external HLE module.
+///
+/// This is a planning declaration only; it does not implement or invoke the service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestExternalDependency {
+    pub importer: GuestModuleId,
+    pub name: String,
+}
+
+/// A required module name that has not been registered or externally declared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestUnresolvedDependency {
     pub importer: GuestModuleId,
@@ -201,8 +212,16 @@ impl GuestModuleRegistry {
     /// eager dependencies are reported, not silently treated as host or HLE modules.
     /// Modules blocked by cycles are returned separately and are not loadable yet.
     pub fn dependency_plan(&self) -> GuestDependencyPlan {
+        self.dependency_plan_with_hle_modules(&[])
+    }
+
+    /// Plan dependencies while treating explicitly named modules as HLE-provided.
+    ///
+    /// Names are matched case-insensitively. This declaration only satisfies the
+    /// dependency graph; it does not create a guest module or resolve its imports.
+    pub fn dependency_plan_with_hle_modules(&self, module_names: &[&str]) -> GuestDependencyPlan {
         let modules: Vec<_> = self.iter().cloned().collect();
-        plan_module_dependencies(&modules)
+        plan_module_dependencies(&modules, module_names)
     }
 
     pub fn len(&self) -> usize {
@@ -215,7 +234,10 @@ impl GuestModuleRegistry {
 }
 
 /// Build a stable topological plan using only the supplied registered module inventory.
-fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan {
+fn plan_module_dependencies(
+    modules: &[GuestModuleInfo],
+    hle_modules: &[&str],
+) -> GuestDependencyPlan {
     use std::collections::{BTreeSet, HashMap};
 
     let by_name: HashMap<String, GuestModuleId> = modules
@@ -225,6 +247,11 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
     let mut indegree: BTreeMap<GuestModuleId, usize> =
         modules.iter().map(|module| (module.id, 0)).collect();
     let mut dependents: BTreeMap<GuestModuleId, BTreeSet<GuestModuleId>> = BTreeMap::new();
+    let hle_names: BTreeSet<String> = hle_modules
+        .iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect();
+    let mut externally_provided = Vec::new();
     let mut unresolved = Vec::new();
     let mut missing_blocked = BTreeSet::new();
 
@@ -242,6 +269,12 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
                         .insert(module.id);
                     *indegree.entry(module.id).or_default() += 1;
                 }
+                None if hle_names.contains(&dependency.name.to_ascii_lowercase()) => {
+                    externally_provided.push(GuestExternalDependency {
+                        importer: module.id,
+                        name: dependency.name.clone(),
+                    });
+                }
                 None => {
                     missing_blocked.insert(module.id);
                     unresolved.push(GuestUnresolvedDependency {
@@ -253,6 +286,13 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
         }
     }
 
+    externally_provided.sort_by(|left, right| {
+        left.importer.cmp(&right.importer).then(
+            left.name
+                .to_ascii_lowercase()
+                .cmp(&right.name.to_ascii_lowercase()),
+        )
+    });
     unresolved.sort_by(|left, right| {
         left.importer.cmp(&right.importer).then(
             left.name
@@ -306,6 +346,7 @@ fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan 
 
     GuestDependencyPlan {
         load_order,
+        externally_provided,
         unresolved,
         blocked_by_missing: blocked_by_missing.into_iter().collect(),
         blocked_by_cycle,
@@ -344,7 +385,7 @@ mod dependency_plan_tests {
             module(2, "graphics.dll", &[("runtime.dll", false)]),
             module(3, "runtime.dll", &[]),
         ];
-        let plan = plan_module_dependencies(&modules);
+        let plan = plan_module_dependencies(&modules, &[]);
         assert_eq!(
             plan.load_order,
             [GuestModuleId(3), GuestModuleId(2), GuestModuleId(1)]
@@ -370,6 +411,26 @@ mod dependency_plan_tests {
                 name: "missing.dll".into()
             }]
         );
+        assert!(plan.blocked_by_cycle.is_empty());
+    }
+
+    #[test]
+    fn only_explicit_hle_declarations_satisfy_external_dependencies() {
+        let modules = [
+            module(1, "game.exe", &[("kernel-service.dll", false)]),
+            module(2, "independent.dll", &[]),
+        ];
+        let plan = plan_module_dependencies(&modules, &["KERNEL-SERVICE.DLL"]);
+        assert_eq!(plan.load_order, [GuestModuleId(1), GuestModuleId(2)]);
+        assert_eq!(
+            plan.externally_provided,
+            [GuestExternalDependency {
+                importer: GuestModuleId(1),
+                name: "kernel-service.dll".into(),
+            }]
+        );
+        assert!(plan.unresolved.is_empty());
+        assert!(plan.blocked_by_missing.is_empty());
         assert!(plan.blocked_by_cycle.is_empty());
     }
 
