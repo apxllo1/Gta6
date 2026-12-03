@@ -126,7 +126,10 @@ struct TestResolver;
 impl ImportResolver for TestResolver {
     fn resolve(&self, _dll: &str, symbol: &victory_pe::ImportSymbol) -> Resolution {
         match symbol.to_string().as_str() {
-            "hle" => Resolution::Found { address: 0x1111, provenance: Provenance::Hle },
+            "hle" | "first" | "second" | "separate" => Resolution::Found {
+                address: 0x1111,
+                provenance: Provenance::Hle,
+            },
             "host" => Resolution::Found { address: 0x2222, provenance: Provenance::Host },
             "title" => Resolution::Found { address: 0x3333, provenance: Provenance::Title },
             _ => Resolution::Missing,
