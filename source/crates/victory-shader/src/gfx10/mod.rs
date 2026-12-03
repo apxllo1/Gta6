@@ -583,3 +583,124 @@ mod tests {
         assert!(decode(&bytes(&[sopp(0x04, 1), 0xBE80_03FF, S_ENDPGM, S_ENDPGM])).is_err());
     }
 }
+
+/// Differential instruction-boundary checks against the MIT-licensed
+/// rdna-isa-ref corpus (LLVM-generated GFX10.1/GFX10.3 encodings).
+/// These are generic ISA test vectors, not title shader data.
+#[cfg(test)]
+mod reference_corpus_tests {
+    use super::{instruction, Encoding};
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn encoding_name(encoding: Encoding) -> &'static str {
+        match encoding {
+            Encoding::Sop2 => "SOP2",
+            Encoding::Sopk => "SOPK",
+            Encoding::Sop1 => "SOP1",
+            Encoding::Sopc => "SOPC",
+            Encoding::Sopp => "SOPP",
+            Encoding::Smem => "SMEM",
+            Encoding::Vop2 => "VOP2",
+            Encoding::Vop1 => "VOP1",
+            Encoding::Vopc => "VOPC",
+            Encoding::Vop3 => "VOP3",
+            Encoding::Vop3p => "VOP3P",
+            Encoding::Vintrp => "VINTRP",
+            Encoding::Ds => "DS",
+            Encoding::Mubuf => "MUBUF",
+            Encoding::Mtbuf => "MTBUF",
+            Encoding::Mimg => "MIMG",
+            Encoding::Exp => "EXP",
+            Encoding::Flat => "FLAT",
+            Encoding::Global => "GLOBAL",
+            Encoding::Scratch => "SCRATCH",
+        }
+    }
+
+    #[test]
+    fn llvm_gfx10_corpus_matches_encoding_opcode_and_length() {
+        let corpus = include_str!("../../tests/fixtures/rdna2_llvm_corpus.txt");
+        let mut checked = 0usize;
+        let mut failures = Vec::new();
+
+        for line in corpus
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            assert_eq!(fields.len(), 5, "bad corpus row: {line}");
+            let (cpu, expected_encoding, expected_opcode, expected_name, hex) = (
+                fields[0],
+                fields[1],
+                fields[2].parse::<u16>().unwrap(),
+                fields[3],
+                fields[4],
+            );
+            let code = bytes(hex);
+            let expected_dwords = code.len() / 4;
+
+            match instruction(&code, 0) {
+                Ok(actual)
+                    if encoding_name(actual.encoding) == expected_encoding
+                        && actual.opcode == expected_opcode
+                        && actual.words.len() == expected_dwords =>
+                {
+                    // Our table follows GFX10.3 naming. GFX10.1 opcode names
+                    // legitimately differ, so only compare names for gfx1030.
+                    if cpu == "gfx1030" && actual.name() != Some(expected_name) {
+                        failures.push(format!("{line}\n    -> name {:?}", actual.name()));
+                    }
+                }
+                other => failures.push(format!("{line}\n    -> {other:?}")),
+            }
+            checked += 1;
+        }
+
+        assert!(checked > 2_900, "reference corpus unexpectedly small: {checked}");
+        assert!(
+            failures.is_empty(),
+            "{} of {checked} LLVM corpus instructions differ:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn independently_assembled_hard_cases_have_correct_lengths() {
+        let corpus = include_str!("../../tests/fixtures/rdna2_hard_cases.txt");
+        let mut checked = 0usize;
+        let mut failures = Vec::new();
+
+        for line in corpus
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            assert!(fields.len() >= 4, "bad hard-case row: {line}");
+            let expected_dwords = fields[2].parse::<usize>().unwrap();
+            let code = bytes(fields[3]);
+
+            match instruction(&code, 0) {
+                Ok(actual) if actual.words.len() == expected_dwords => {}
+                other => failures.push(format!("{line}\n    -> {other:?}")),
+            }
+            checked += 1;
+        }
+
+        assert!(checked >= 140, "hard-case corpus unexpectedly small: {checked}");
+        assert!(
+            failures.is_empty(),
+            "{} of {checked} independently assembled hard cases differ:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+}
+
+[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
