@@ -9,12 +9,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: write
   contents: read
 
 # Keep only the newest smoke-test run active across pushes and PR updates.
 concurrency:
-  group: apple-silicon-port-smoke-tests
+  group: apple-silicon-port-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,16 +25,6 @@ jobs:
         working-directory: source
     steps:
       - uses: actions/checkout@v5
-      - name: Cancel older runs of this workflow
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run list --workflow "$GITHUB_WORKFLOW" --status in_progress --limit 100 --json databaseId --jq '.[].databaseId' |
-            while read -r run_id; do
-              if [ "$run_id" != "$GITHUB_RUN_ID" ]; then
-                gh run cancel "$run_id" || true
-              fi
-            done
       - name: Require an Apple silicon runner
         run: test "$(uname -m)" = arm64
       - name: Install the pinned Rust toolchain
