@@ -134,7 +134,7 @@ fn classify_provider(
     let mut hle_matches = hle_modules.iter().filter(|module| module.name.eq_ignore_ascii_case(dll));
     if let Some(module) = hle_matches.next() {
         if hle_matches.next().is_some()
-            || module.exports.iter().filter(|export| &export.symbol == symbol).count() != 1
+            || module.exports.iter().filter(|export| symbols_match(&export.symbol, symbol)).count() != 1
         {
             return GuestImportProvider::Unresolved;
         }
@@ -145,11 +145,26 @@ fn classify_provider(
 }
 
 fn export_matches(export: &ExportInfo, symbol: &ImportSymbol) -> bool {
+    export.name.as_deref().is_some_and(|name| matches!(symbol, ImportSymbol::Name { name: imported, .. } if imported == name))
+        || matches!(symbol, ImportSymbol::Ordinal(ordinal) if export.ordinal == *ordinal)
+}
+
+fn symbols_match(left: &ImportSymbol, right: &ImportSymbol) -> bool {
+    match (left, right) {
+        (ImportSymbol::Name { name: left, .. }, ImportSymbol::Name { name: right, .. }) => left == right,
+        (ImportSymbol::Ordinal(left), ImportSymbol::Ordinal(right)) => left == right,
+        _ => false,
+    }
+}
+
+/*
+fn export_matches_legacy(export: &ExportInfo, symbol: &ImportSymbol) -> bool {
     match symbol {
         ImportSymbol::Name { name, .. } => export.name.as_deref() == Some(name.as_str()),
         ImportSymbol::Ordinal(ordinal) => export.ordinal == *ordinal,
     }
 }
+*/
 
 #[cfg(test)]
 mod tests {
