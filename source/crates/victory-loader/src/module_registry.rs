@@ -14,6 +14,10 @@ use crate::guest_memory::{GuestAddressSpace, GuestMappingHandle};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GuestModuleId(u64);
 
+impl GuestModuleId {
+    pub(crate) const fn from_raw(value: u64) -> Self { Self(value) }
+}
+
 /// One direct PE import dependency recorded from the image's import tables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestModuleDependency {
