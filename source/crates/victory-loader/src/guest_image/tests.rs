@@ -379,3 +379,48 @@ fn image_and_stack_can_share_one_guest_address_space() {
     );
     assert_eq!(stack.address_space().read(PREFERRED + 0x1000, 1).unwrap(), &[0xc3]);
 }
+
+#[test]
+fn module_registry_tracks_image_identity_and_unloads_only_its_owned_regions() {
+    use crate::guest_memory::{GuestAddressSpace, GuestMemoryPermissions};
+    use crate::module_registry::GuestModuleRegistry;
+
+    let image = GuestImage::map(&fixture(), None).unwrap();
+    let mut space = GuestAddressSpace::new();
+    space.map_zeroed(0x7000_0000, 0x1000, GuestMemoryPermissions::READ_WRITE).unwrap();
+    let mut registry = GuestModuleRegistry::default();
+
+    let id = registry.register_image(&mut space, "Example.DLL", &image).unwrap();
+    assert_eq!(registry.len(), 1);
+    assert_eq!(registry.get(id).unwrap().base, PREFERRED);
+    assert_eq!(registry.get(id).unwrap().size, 0x3000);
+    assert_eq!(registry.find_by_name("example.dll").unwrap().id, id);
+    assert_eq!(registry.find_by_base(PREFERRED).unwrap().id, id);
+    assert!(registry.register_image(&mut space, "EXAMPLE.dll", &image).is_err());
+    assert_eq!(registry.len(), 1);
+    assert_eq!(space.region_count(), 4);
+
+    let unloaded = registry.unload(&mut space, id).unwrap();
+    assert_eq!(unloaded.name, "Example.DLL");
+    assert!(registry.is_empty());
+    assert_eq!(space.region_count(), 1);
+    assert_eq!(space.read(0x7000_0000, 1).unwrap(), &[0]);
+    assert!(space.read(PREFERRED, 1).is_err());
+    assert!(registry.unload(&mut space, id).is_err());
+}
+
+#[test]
+fn module_registry_does_not_register_an_image_when_mapping_fails() {
+    use crate::guest_memory::{GuestAddressSpace, GuestMemoryPermissions};
+    use crate::module_registry::GuestModuleRegistry;
+
+    let image = GuestImage::map(&fixture(), None).unwrap();
+    let mut space = GuestAddressSpace::new();
+    space.map_zeroed(PREFERRED, 0x1000, GuestMemoryPermissions::READ_WRITE).unwrap();
+    let mut registry = GuestModuleRegistry::new();
+
+    assert!(registry.register_image(&mut space, "conflict.dll", &image).is_err());
+    assert!(registry.is_empty());
+    assert_eq!(space.region_count(), 1);
+    assert_eq!(space.read(PREFERRED, 1).unwrap(), &[0]);
+}
