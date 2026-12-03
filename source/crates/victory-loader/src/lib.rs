@@ -1,25 +1,22 @@
-//! Runs a title's original x86-64 code natively, inside our process.
+//! Portable PE preparation and guest-image mapping primitives.
 //!
-//! Xbox Series X|S executables are x86-64 PE32+ images built for a Zen 2
-//! CPU, so the machine code needs no translation. What differs is the
-//! platform underneath, so the loader's job is to:
+//! The crate contains a Windows-only native loader path as well as portable
+//! models used by the macOS compatibility runtime. The portable path can parse,
+//! relocate, bind, and copy PE32+ images into a checked guest address-space
+//! model; it does not make guest pages executable, invoke guest entry points,
+//! provide Xbox system services, or by itself run a title.
 //!
-//! 1. [`prepare()`] a lightly patched copy of the image (pure, portable): mark
-//!    it as a DLL, remove its entry point and import directory, and detach
-//!    its TLS callbacks, so the Windows loader maps it, relocates it,
-//!    allocates its static TLS and registers its unwind tables, but runs
-//!    none of its code and resolves none of its imports;
-//! 2. load that copy as a real module (debuggers, profilers, crash dumps
-//!    and stack walks all see it); this step is Windows-only;
-//! 3. map the DLLs the title ships beside it the same way
-//!    (`load_title_dlls`);
-//! 4. bind every import ourselves through an [`ImportResolver`], our
-//!    runtime (`victory-hle`), the host or the title's DLLs, and route
-//!    anything unresolved to a generated stub that reports exactly what
-//!    was called;
-//! 5. initialise the title's DLLs, then run TLS callbacks and the entry
-//!    point on a thread with the stack size the image asks for; from then
-//!    on, pass every thread start and end on to the attached images.
+//! On Windows, the existing host loader can:
+//! 1. prepare a lightly patched image for the Windows loader;
+//! 2. load the image as a real Windows module and register its runtime metadata;
+//! 3. map adjacent title DLLs;
+//! 4. bind imports through the runtime, host, or title modules;
+//! 5. initialize modules and run their TLS callbacks and entry points.
+//!
+//! These Windows module-loading and execution facilities are behind
+//! `cfg(windows)`. The macOS runtime must provide its own guest memory backend,
+//! x86-64 execution transition, guest-callable import thunks, and Xbox HLE
+//! services before it can start an unmodified title image.
 
 #[cfg(windows)]
 mod console_insn;
