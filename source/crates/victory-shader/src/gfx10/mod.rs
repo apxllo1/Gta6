@@ -366,6 +366,7 @@ fn name(encoding: Encoding, opcode: u16) -> Option<&'static str> {
             0x000..0x100 => (t::VOPC, opcode),
             0x100..0x140 => (t::VOP2, opcode - 0x100),
             0x180..0x200 => (t::VOP1, opcode - 0x180),
+            0x200..0x203 => (t::VINTRP, opcode - 0x200),
             _ => (t::VOP3, opcode),
         },
         Encoding::Vop3p => (t::VOP3P, opcode),
