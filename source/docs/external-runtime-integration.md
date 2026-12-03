@@ -179,7 +179,9 @@ The module registry now produces a deterministic eager-load plan from its
 registered module inventory. Registered normal imports become dependency edges,
 so a dependency is ordered before the module that imports it. The planner
 reports missing normal imports explicitly and keeps delay-load imports out of
-the eager graph. Independent modules are ordered by stable module ID.
+the eager graph. Any eager importer that depends directly or transitively
+on a module with a missing dependency is also blocked, while unrelated modules
+remain schedulable. Independent modules are ordered by stable module ID.
 
 Modules that remain after topological scheduling are reported separately as
 blocked by dependency cycles; they are not silently appended to the load order.
