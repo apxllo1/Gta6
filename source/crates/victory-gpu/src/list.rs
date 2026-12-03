@@ -1977,7 +1977,7 @@ extern "system" fn execute_indirect(
     arguments: This,
     offset: u64,
     count: This,
-    count_offset: u64,
+    _count_offset: u64,
 ) {
     count_draw();
     let Some((stride, args)) = crate::signature::layout(signature) else {
@@ -1985,7 +1985,7 @@ extern "system" fn execute_indirect(
     };
     let address = crate::resource::buffer_bytes(arguments).map(|(p, _)| p as u64 + offset);
     #[cfg(windows)]
-    let counter = crate::resource::buffer_bytes(count).map(|(p, _)| p as u64 + count_offset);
+    let counter = crate::resource::buffer_bytes(count).map(|(p, _)| p as u64 + _count_offset);
     #[cfg(windows)]
     let mut ran = false;
     #[cfg(windows)]
