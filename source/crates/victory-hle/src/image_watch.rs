@@ -9,6 +9,7 @@
 #[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(any(windows, test))]
 struct Word {
     name: String,
     offset: usize,
@@ -16,6 +17,7 @@ struct Word {
 }
 
 /// The words `text` names; what cannot be read of it is left out.
+#[cfg(any(windows, test))]
 fn words(text: &str) -> Vec<Word> {
     text.split(',')
         .filter_map(|part| {
