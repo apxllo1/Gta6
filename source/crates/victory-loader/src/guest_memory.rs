@@ -4,6 +4,9 @@
 //! this module never creates executable host memory or runs guest code.
 
 use anyhow::{Context, Result, ensure};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_GUEST_MAPPING_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Access rights recorded for one guest-memory region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +50,6 @@ pub struct GuestMappingHandle(u64);
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct GuestAddressSpace {
     regions: Vec<GuestMemoryRegion>,
-    next_mapping_id: u64,
 }
 
 impl GuestAddressSpace {
@@ -76,13 +78,15 @@ impl GuestAddressSpace {
         regions: Vec<(u64, Vec<u8>, GuestMemoryPermissions)>,
     ) -> Result<GuestMappingHandle> {
         ensure!(!regions.is_empty(), "owned guest mapping must contain at least one region");
-        let id = self.next_mapping_id;
-        let next_id = id.checked_add(1).context("guest mapping handle space exhausted")?;
+        let id = NEXT_GUEST_MAPPING_ID.fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |current| current.checked_add(1),
+        ).map_err(|_| anyhow::anyhow!("guest mapping handle space exhausted"))?;
         let mut staged = self.clone();
         for (base, bytes, permissions) in regions {
             staged.map_bytes_with_owner(base, bytes, permissions, Some(id))?;
         }
-        staged.next_mapping_id = next_id;
         *self = staged;
         Ok(GuestMappingHandle(id))
     }
