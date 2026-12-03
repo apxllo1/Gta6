@@ -5,6 +5,7 @@
 
 mod census;
 mod inspect;
+mod launcher;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
 mod run;
@@ -173,6 +174,8 @@ enum Command {
     /// docs/replay.md).
     #[cfg(all(windows, feature = "diagnostics"))]
     Replay(replay::Replay),
+    /// Validate a native runtime manifest and report launch blockers.
+    LauncherCheck { manifest: PathBuf },
     /// Show the resolved configuration and check it.
     Config,
 }
@@ -255,6 +258,7 @@ fn main() -> Result<()> {
         }
         #[cfg(all(windows, feature = "diagnostics"))]
         Command::Replay(options) => replay::run(options),
+        Command::LauncherCheck { manifest } => launcher::check(&manifest),
         Command::Config => show_config(),
     }
 }

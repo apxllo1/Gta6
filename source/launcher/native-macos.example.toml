@@ -1,0 +1,18 @@
+# Metadata-only profile for the future native Apple Silicon launcher.
+# This file does not identify, fetch, install, or stage a game executable.
+
+schema_version = 1
+
+[runtime]
+id = "victory-native-macos"
+version = "0.1.0"
+
+[host]
+os = "macos"
+architecture = "aarch64"
+graphics = "metal"
+
+[guest]
+platform = "xbox-series"
+architecture = "x86_64"
+console = "series-x"
