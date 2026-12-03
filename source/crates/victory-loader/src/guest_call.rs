@@ -92,10 +92,8 @@ impl GuestCallContract {
             arguments.len() == self.signature.arguments.len(),
             "guest call argument count does not match its declared signature"
         );
-        for (index, (argument, expected)) in arguments
-            .iter()
-            .zip(&self.signature.arguments)
-            .enumerate()
+        for (index, (argument, expected)) in
+            arguments.iter().zip(&self.signature.arguments).enumerate()
         {
             let matches = matches!(
                 (argument, expected),
@@ -123,7 +121,7 @@ impl GuestCallContract {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::import_inventory::{GuestVirtualAddress, GuestCallTargetCandidate};
+    use crate::import_inventory::{GuestCallTargetCandidate, GuestVirtualAddress};
     use crate::GuestModuleId;
     use victory_pe::ImportSymbol;
 

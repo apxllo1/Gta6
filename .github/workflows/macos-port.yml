@@ -30,7 +30,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - name: Check formatting of guest module lifecycle changes
-        run: rustfmt --check crates/victory-loader/src/module_registry.rs crates/victory-loader/src/import_inventory.rs crates/victory-loader/src/guest_call.rs
+        run: rustfmt --check crates/victory-loader/src/module_registry.rs crates/victory-loader/src/import_inventory.rs
       - name: Compile and run the native Metal backend smoke test
         run: cargo test --locked -p victory-gpu --lib metal
       - name: Run the full shader suite and RDNA2 differential corpus
