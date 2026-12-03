@@ -118,13 +118,16 @@ fn classify_provider(
         let mut exports = module.exports.iter().filter(|export| export_matches(export, symbol));
         if let Some(export) = exports.next() {
             // Forwarded exports require another explicit resolution stage.
-            if export.rva.is_none() || exports.next().is_some() {
+            if exports.next().is_some() {
                 return GuestImportProvider::Unresolved;
             }
-            return GuestImportProvider::TitleExport {
-                module_id: module.id,
-                export_rva: export.rva.unwrap_or_default(),
-            };
+            if let Some(export_rva) = export.rva {
+                return GuestImportProvider::TitleExport {
+                    module_id: module.id,
+                    export_rva,
+                };
+            }
+            return GuestImportProvider::Unresolved;
         }
         // A registered guest DLL owns this name. Do not fall through to an
         // HLE implementation with the same DLL name if its export is absent.
@@ -157,14 +160,6 @@ fn symbols_match(left: &ImportSymbol, right: &ImportSymbol) -> bool {
     }
 }
 
-/*
-fn export_matches_legacy(export: &ExportInfo, symbol: &ImportSymbol) -> bool {
-    match symbol {
-        ImportSymbol::Name { name, .. } => export.name.as_deref() == Some(name.as_str()),
-        ImportSymbol::Ordinal(ordinal) => export.ordinal == *ordinal,
-    }
-}
-*/
 
 #[cfg(test)]
 mod tests {
