@@ -175,11 +175,144 @@ impl GuestModuleRegistry {
         self.modules.values().map(|module| &module.info)
     }
 
+
+    /// Plan deterministic eager dependency order for the currently registered modules.
+    ///
+    /// Delay-load imports are intentionally excluded from eager ordering. Missing
+    /// eager dependencies are reported, not silently treated as host or HLE modules.
+    /// Modules blocked by cycles are returned separately and are not loadable yet.
+    pub fn dependency_plan(&self) -> GuestDependencyPlan {
+        let modules: Vec<_> = self.iter().cloned().collect();
+        plan_module_dependencies(&modules)
+    }
+
     pub fn len(&self) -> usize {
         self.modules.len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.modules.is_empty()
+    }
+}
+
+/// Build a stable topological plan using only the supplied registered module inventory.
+fn plan_module_dependencies(modules: &[GuestModuleInfo]) -> GuestDependencyPlan {
+    use std::collections::{BTreeSet, HashMap};
+
+    let by_name: HashMap<String, GuestModuleId> = modules
+        .iter()
+        .map(|module| (module.name.to_ascii_lowercase(), module.id))
+        .collect();
+    let mut indegree: BTreeMap<GuestModuleId, usize> =
+        modules.iter().map(|module| (module.id, 0)).collect();
+    let mut dependents: BTreeMap<GuestModuleId, BTreeSet<GuestModuleId>> = BTreeMap::new();
+    let mut unresolved = Vec::new();
+
+    for module in modules {
+        for dependency in module.dependencies.iter().filter(|dependency| !dependency.delay_load) {
+            match by_name.get(&dependency.name.to_ascii_lowercase()) {
+                Some(&dependency_id) => {
+                    if dependency_id != module.id {
+                        dependents.entry(dependency_id).or_default().insert(module.id);
+                        *indegree.entry(module.id).or_default() += 1;
+                    } else {
+                        *indegree.entry(module.id).or_default() += 1;
+                    }
+                }
+                None => unresolved.push(GuestUnresolvedDependency {
+                    importer: module.id,
+                    name: dependency.name.clone(),
+                }),
+            }
+        }
+    }
+
+    unresolved.sort_by(|left, right| {
+        left.importer.cmp(&right.importer)
+            .then(left.name.to_ascii_lowercase().cmp(&right.name.to_ascii_lowercase()))
+    });
+
+    let mut ready: BTreeSet<_> = indegree.iter()
+        .filter_map(|(&id, &degree)| (degree == 0).then_some(id))
+        .collect();
+    let mut load_order = Vec::with_capacity(modules.len());
+
+    while let Some(id) = ready.pop_first() {
+        load_order.push(id);
+        if let Some(importers) = dependents.get(&id) {
+            for importer in importers {
+                if let Some(degree) = indegree.get_mut(importer) {
+                    *degree -= 1;
+                    if *degree == 0 {
+                        ready.insert(*importer);
+                    }
+                }
+            }
+        }
+    }
+
+    let scheduled: BTreeSet<_> = load_order.iter().copied().collect();
+    let blocked_by_cycle = indegree.keys()
+        .filter(|id| !scheduled.contains(id))
+        .copied()
+        .collect();
+
+    GuestDependencyPlan { load_order, unresolved, blocked_by_cycle }
+}
+
+#[cfg(test)]
+mod dependency_plan_tests {
+    use super::*;
+
+    fn module(id: u64, name: &str, dependencies: &[(&str, bool)]) -> GuestModuleInfo {
+        GuestModuleInfo {
+            id: GuestModuleId(id),
+            name: name.into(),
+            base: id * 0x1000,
+            size: 0x1000,
+            entry_point: None,
+            dependencies: dependencies.iter().map(|(name, delay_load)| {
+                GuestModuleDependency { name: (*name).into(), delay_load: *delay_load }
+            }).collect(),
+        }
+    }
+
+    #[test]
+    fn orders_registered_eager_dependencies_and_ignores_delay_loads() {
+        let modules = [
+            module(1, "game.exe", &[("graphics.dll", false), ("optional.dll", true)]),
+            module(2, "graphics.dll", &[("runtime.dll", false)]),
+            module(3, "runtime.dll", &[]),
+        ];
+        let plan = plan_module_dependencies(&modules);
+        assert_eq!(plan.load_order, [GuestModuleId(3), GuestModuleId(2), GuestModuleId(1)]);
+        assert!(plan.unresolved.is_empty());
+        assert!(plan.blocked_by_cycle.is_empty());
+    }
+
+    #[test]
+    fn reports_missing_eager_dependencies_without_blocking_known_modules() {
+        let modules = [
+            module(1, "game.exe", &[("missing.dll", false), ("late.dll", true)]),
+            module(2, "independent.dll", &[]),
+        ];
+        let plan = plan_module_dependencies(&modules);
+        assert_eq!(plan.load_order, [GuestModuleId(2), GuestModuleId(1)]);
+        assert_eq!(plan.unresolved, [GuestUnresolvedDependency {
+            importer: GuestModuleId(1), name: "missing.dll".into()
+        }]);
+        assert!(plan.blocked_by_cycle.is_empty());
+    }
+
+    #[test]
+    fn isolates_modules_blocked_by_eager_dependency_cycles() {
+        let modules = [
+            module(1, "first.dll", &[("second.dll", false)]),
+            module(2, "second.dll", &[("first.dll", false)]),
+            module(3, "independent.dll", &[]),
+        ];
+        let plan = plan_module_dependencies(&modules);
+        assert_eq!(plan.load_order, [GuestModuleId(3)]);
+        assert_eq!(plan.blocked_by_cycle, [GuestModuleId(1), GuestModuleId(2)]);
     }
 }
