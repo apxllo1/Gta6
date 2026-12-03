@@ -146,4 +146,3 @@ gfx1030 image_sample_d 4 140f88f0010040000203040506070809 # image_sample_d v[0:3
 gfx1030 v_interp_p2_f32 1 010f01c8 # v_interp_p2_f32_e32 v0, v1, attr3.w
 gfx1030 exp 2 cf0800f800010203 # exp pos0 v0, v1, v2, v3 done
 
-[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
