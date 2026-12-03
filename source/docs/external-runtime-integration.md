@@ -123,4 +123,3 @@ The local Mac checkout currently has G6Recomp initialized at its pinned SHA,
 while the Mandy and Mandy-MacOS submodules remain uninitialized. A recursive
 submodule update stalled during the Mandy clone; no submodule pin was changed.
 
-[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
