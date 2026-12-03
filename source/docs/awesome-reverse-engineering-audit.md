@@ -73,3 +73,22 @@ takedowns. Review the exact repository revision and file-level notices before
 reusing code. This audit does not make a blanket license claim about every
 entry in the index.
 
+## Differential-test findings and fixes
+
+The first Apple-silicon CI run compiled the shader crate and executed its full
+unit suite: 217 tests passed and the new LLVM corpus comparison exposed 16
+opcode-name mismatches. The instruction-boundary/length checks passed for the
+remaining samples. The mismatches identified three categories:
+
+- GFX10.3 mnemonic spellings for the legacy VOP2/VOP3 fused multiply-add
+  instructions differ from the older Mesa-derived table.
+- VOP3-encoded interpolation opcodes 0x200-0x202 must resolve through the
+  VINTRP name table rather than the VOP3-only table.
+- Newer GFX10.3 VOP3P and MIMG opcode entries were absent from the older table.
+
+The opcode tables now include those missing entries and aliases, while keeping
+the source table sorted and retaining the LLVM corpus as the regression oracle.
+The follow-up focused test has not yet been verified: the local Mac's Cargo
+binary is currently exiting with status 137, and the next GitHub Actions run
+must confirm the corrected corpus test. Do not treat the table update as
+validated until that run passes.
