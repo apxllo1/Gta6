@@ -80,6 +80,10 @@ user-owned, lawfully obtained game installation for any future runtime tests;
 never fetch, commit, or redistribute title executables, assets, shader dumps,
 or extracted proprietary data.
 
+## Additional research index audit
+
+The curated index at [awesome-gta6-reverse-engineering](awesome-reverse-engineering-audit.md) has been reviewed. It is a directory of tools and research, not a source of game files. The directly actionable addition is a generic, MIT-licensed RDNA2 instruction corpus from wifi-revenge/rdna-isa-ref, now used by victory-shader differential tests. The audit records the exact upstream revision, test scope, other candidate tools, and the decision not to use leaked executables, key material, proprietary shader dumps, or extracted title assets.
+
 ## Source-level findings from the pinned revisions
 
 The first direct comparison confirms that Mandy's Rust loader is not itself a
@@ -118,3 +122,5 @@ This comparison changes the implementation sequence:
 The local Mac checkout currently has G6Recomp initialized at its pinned SHA,
 while the Mandy and Mandy-MacOS submodules remain uninitialized. A recursive
 submodule update stalled during the Mandy clone; no submodule pin was changed.
+
+[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
