@@ -57,6 +57,7 @@ impl GuestModuleRegistry {
     ) -> Result<GuestModuleId> {
         let name = name.into();
         ensure!(!name.trim().is_empty(), "guest module name must not be empty");
+        let name = name.trim().to_owned();
         ensure!(
             !self.modules.values().any(|module| module.info.name.eq_ignore_ascii_case(&name)),
             "guest module '{}' is already registered",
