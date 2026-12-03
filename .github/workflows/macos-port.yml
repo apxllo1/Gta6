@@ -32,7 +32,12 @@ jobs:
       - name: Check formatting of guest module lifecycle changes
         run: rustfmt --check crates/victory-loader/src/module_registry.rs crates/victory-loader/src/import_inventory.rs crates/victory-loader/src/guest_call.rs crates/victory-loader/src/guest_abi.rs crates/victory-loader/src/guest_image/tests.rs
       - name: Verify Windows host crates are absent from the macOS dependency graph
-        run: '! cargo tree --locked --target aarch64-apple-darwin | grep -E "(windows|windows-core|windows-sys) v[0-9]"'
+        run: |
+          cargo tree --locked --target aarch64-apple-darwin > /tmp/gta6-macos-deps.txt
+          if grep -Eq '(^| )(windows|windows-core|windows-sys) v[0-9]' /tmp/gta6-macos-deps.txt; then
+            echo "Windows host crates entered the macOS dependency graph" >&2
+            exit 1
+          fi
       - name: Compile and run the native Metal backend smoke test
         run: cargo test --locked -p victory-gpu --lib metal
       - name: Run the full shader suite and RDNA2 differential corpus
