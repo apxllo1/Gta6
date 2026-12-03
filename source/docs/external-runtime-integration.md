@@ -238,3 +238,14 @@ HLE declarations. This removes the need for callers to manually reconstruct
 the title-module export list. The operation remains read-only: it does not
 write IAT slots, create guest-callable thunks, or invoke any service. Registry
 exports are discarded with the module when it is unloaded.
+
+A registry-level regression now exercises the full metadata path: a synthetic
+provider image is registered with an export, a second image imports that
+symbol, and the registry-backed plan reports the provider's module ID and
+guest RVA. The test also unloads the provider and verifies that the export
+inventory disappears and the import becomes unresolved, while an independent
+explicit HLE import remains classified. No image bytes or IAT slots are changed.
+
+Ordinal matching accounts for legal export aliases: multiple named records
+for one ordinal are accepted when they all identify the same non-forwarded
+RVA. Conflicting or forwarded targets remain unresolved.
