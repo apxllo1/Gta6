@@ -21,6 +21,8 @@ pub struct GuestModuleInfo {
     pub name: String,
     pub base: u64,
     pub size: u64,
+    /// Guest virtual address only; the registry never invokes this entry point.
+    pub entry_point: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -67,7 +69,13 @@ impl GuestModuleRegistry {
         let next_id = self.next_id.checked_add(1).context("guest module ID space exhausted")?;
         let size = u64::try_from(image.bytes().len()).context("guest image size exceeds address width")?;
         let mapping = image.map_into_owned(address_space)?;
-        let info = GuestModuleInfo { id, name, base: image.base, size };
+        let info = GuestModuleInfo {
+            id,
+            name,
+            base: image.base,
+            size,
+            entry_point: image.entry_address(),
+        };
         self.modules.insert(id, RegisteredModule { info, mapping });
         self.next_id = next_id;
         Ok(id)
