@@ -9,7 +9,7 @@ use victory_pe::{ExportInfo, ImageInfo, ImportSymbol};
 use crate::GuestModuleId;
 
 /// Export inventory for one already-registered guest module.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct GuestExportModule {
     pub id: GuestModuleId,
     pub name: String,
@@ -58,15 +58,15 @@ pub struct GuestImportBindingPlan {
 
 impl GuestImportBindingPlan {
     pub fn title_export_count(&self) -> usize {
-        self.bindings.iter().filter(|item| matches!(item.provider, GuestImportProvider::TitleExport { .. })).count()
+        self.bindings.iter().filter(|item| matches!(&item.provider, GuestImportProvider::TitleExport { .. })).count()
     }
 
     pub fn hle_export_count(&self) -> usize {
-        self.bindings.iter().filter(|item| matches!(item.provider, GuestImportProvider::HleExport { .. })).count()
+        self.bindings.iter().filter(|item| matches!(&item.provider, GuestImportProvider::HleExport { .. })).count()
     }
 
     pub fn unresolved_count(&self) -> usize {
-        self.bindings.iter().filter(|item| matches!(item.provider, GuestImportProvider::Unresolved)).count()
+        self.bindings.iter().filter(|item| matches!(&item.provider, GuestImportProvider::Unresolved)).count()
     }
 
     pub fn delay_load_count(&self) -> usize {
@@ -156,7 +156,7 @@ mod tests {
     use super::*;
 
     fn guest_module(id: u64, name: &str, exports: Vec<ExportInfo>) -> GuestExportModule {
-        GuestExportModule { id: GuestModuleId::from_test_id(id), name: name.into(), exports }
+        GuestExportModule { id: GuestModuleId::from_raw(id), name: name.into(), exports }
     }
 
     fn named_export(name: &str, ordinal: u16, rva: u32) -> ExportInfo {
