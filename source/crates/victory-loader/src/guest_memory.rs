@@ -106,6 +106,27 @@ impl GuestAddressSpace {
         Ok(())
     }
 
+    /// Unmap every complete region contained in a guest address range.
+    ///
+    /// The operation is atomic: if the range cuts through any mapped region,
+    /// nothing is removed. Gaps are allowed, which lets a module release its
+    /// headers and independently protected PE sections in one operation.
+    pub fn unmap_range(&mut self, base: u64, size: usize) -> Result<usize> {
+        ensure!(size > 0, "guest unmap range must be nonzero");
+        let size = u64::try_from(size).context("guest unmap size exceeds address width")?;
+        let end = base.checked_add(size).context("guest unmap range overflows")?;
+        let first = self.regions.partition_point(|region| region.end <= base);
+        let last = self.regions.partition_point(|region| region.base < end);
+        ensure!(first < last, "guest unmap range contains no mapped regions");
+        ensure!(
+            self.regions[first].base >= base && self.regions[last - 1].end <= end,
+            "guest unmap range partially overlaps a mapped region"
+        );
+        let count = last - first;
+        self.regions.drain(first..last);
+        Ok(count)
+    }
+
     pub fn region_count(&self) -> usize { self.regions.len() }
 
     pub fn permissions_at(&self, address: u64) -> Option<GuestMemoryPermissions> {
@@ -179,6 +200,42 @@ mod tests {
         assert!(space.map_zeroed(0x3000, 0, GuestMemoryPermissions::READ_WRITE).is_err());
         assert!(space.map_zeroed(0x3000, 8, GuestMemoryPermissions { read: false, write: false, execute: false }).is_err());
         assert!(space.map_zeroed(0x3000, 8, GuestMemoryPermissions { read: true, write: true, execute: true }).is_err());
+    }
+
+    #[test]
+    fn unmaps_complete_regions_atomically_and_preserves_neighbors() {
+        let mut space = GuestAddressSpace::new();
+        space.map_bytes(0x1000, vec![1; 8], GuestMemoryPermissions::READ_ONLY).unwrap();
+        space.map_bytes(0x2000, vec![2; 8], GuestMemoryPermissions::READ_WRITE).unwrap();
+        space.map_bytes(0x3000, vec![3; 8], GuestMemoryPermissions::READ_EXECUTE).unwrap();
+        space.map_bytes(0x5000, vec![5; 8], GuestMemoryPermissions::READ_ONLY).unwrap();
+
+        // A partial overlap must fail without removing either intersected region.
+        assert!(space.unmap_range(0x2004, 0x2000).is_err());
+        assert_eq!(space.region_count(), 4);
+        assert_eq!(space.read(0x2000, 1).unwrap(), &[2]);
+        assert_eq!(space.read(0x3000, 1).unwrap(), &[3]);
+
+        // Gaps inside the range are fine; every complete region is removed.
+        assert_eq!(space.unmap_range(0x2000, 0x2008).unwrap(), 1);
+        assert_eq!(space.region_count(), 3);
+        assert!(space.read(0x2000, 1).is_err());
+        assert_eq!(space.read(0x3000, 1).unwrap(), &[3]);
+        assert_eq!(space.unmap_range(0x2800, 0x1800).unwrap(), 1);
+        assert_eq!(space.region_count(), 2);
+        assert_eq!(space.read(0x1000, 1).unwrap(), &[1]);
+        assert_eq!(space.read(0x5000, 1).unwrap(), &[5]);
+    }
+
+    #[test]
+    fn rejects_empty_overflowing_and_unmapped_unmap_ranges() {
+        let mut space = GuestAddressSpace::new();
+        assert!(space.unmap_range(0x1000, 0).is_err());
+        assert!(space.unmap_range(u64::MAX - 3, 8).is_err());
+        assert!(space.unmap_range(0x1000, 0x100).is_err());
+        space.map_zeroed(0x1000, 8, GuestMemoryPermissions::READ_WRITE).unwrap();
+        assert!(space.unmap_range(0x1008, 8).is_err());
+        assert_eq!(space.region_count(), 1);
     }
 
     #[test]
