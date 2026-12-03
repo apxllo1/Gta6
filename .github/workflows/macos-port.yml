@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 
-# Keep only the newest smoke-test run active across pushes and PR updates.
+# Keep only the newest push run and newest PR run active independently.
 concurrency:
   group: apple-silicon-port-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
