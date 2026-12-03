@@ -57,8 +57,9 @@ pub use crash::{
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use crash::save_on_crash;
 pub use import_inventory::{
-    GuestExportModule, GuestHleExport, GuestHleModule, GuestImportBinding,
-    GuestImportBindingPlan, GuestImportProvider, plan_import_bindings,
+    GuestCallTargetBinding, GuestCallTargetCandidate, GuestCallTargetPlan, GuestExportModule,
+    GuestHleExport, GuestHleModule, GuestImportBinding, GuestImportBindingPlan,
+    GuestImportProvider, GuestVirtualAddress, plan_import_bindings,
 };
 pub use module_registry::{
     GuestDependencyPlan, GuestExternalDependency, GuestModuleDependency, GuestModuleId,

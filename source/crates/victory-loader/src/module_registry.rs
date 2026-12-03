@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 
 use crate::guest_image::GuestImage;
 use crate::guest_memory::{GuestAddressSpace, GuestMappingHandle};
-use crate::import_inventory::GuestExportModule;
+use crate::import_inventory::{
+    GuestCallTargetBinding, GuestCallTargetCandidate, GuestCallTargetPlan, GuestExportModule,
+    GuestImportBindingPlan, GuestImportProvider, GuestVirtualAddress,
+};
 use victory_pe::ExportInfo;
 
 /// Stable identity assigned to one module registration.
@@ -253,6 +256,53 @@ impl GuestModuleRegistry {
             &self.export_inventory(),
             hle_modules,
         )
+    }
+
+    /// Convert import provider metadata into checked guest-address candidates.
+    ///
+    /// Export RVAs must fall inside the currently registered provider image.
+    /// This does not verify executable page permissions, write IAT slots,
+    /// create thunks, or invoke guest/HLE code. A later execution layer must
+    /// perform executable-region validation and the actual ABI transition.
+    pub fn plan_call_targets(&self, imports: &GuestImportBindingPlan) -> GuestCallTargetPlan {
+        let bindings = imports
+            .bindings
+            .iter()
+            .map(|binding| {
+                let target = match &binding.provider {
+                    GuestImportProvider::TitleExport {
+                        module_id,
+                        export_rva,
+                    } => self
+                        .get(*module_id)
+                        .and_then(|module| {
+                            let image_end = module.base.checked_add(module.size)?;
+                            let address = module.base.checked_add(u64::from(*export_rva))?;
+                            (address < image_end).then_some(GuestCallTargetCandidate::TitleExport {
+                                module_id: *module_id,
+                                address: GuestVirtualAddress::from_raw(address),
+                            })
+                        })
+                        .unwrap_or(GuestCallTargetCandidate::Unresolved),
+                    GuestImportProvider::HleExport { module_name } => {
+                        GuestCallTargetCandidate::HleExport {
+                            module_name: module_name.clone(),
+                            symbol: binding.symbol.clone(),
+                        }
+                    }
+                    GuestImportProvider::Unresolved => GuestCallTargetCandidate::Unresolved,
+                };
+                GuestCallTargetBinding {
+                    importer: binding.importer,
+                    dll: binding.dll.clone(),
+                    symbol: binding.symbol.clone(),
+                    iat_slot_rva: binding.iat_slot_rva,
+                    delay_load: binding.delay_load,
+                    target,
+                }
+            })
+            .collect();
+        GuestCallTargetPlan { bindings }
     }
 
     /// Plan deterministic eager dependency order for the currently registered modules.

@@ -458,7 +458,9 @@ fn module_registry_does_not_register_an_image_when_mapping_fails() {
 fn module_registry_export_inventory_drives_import_classification_and_tracks_unload() {
     use crate::guest_memory::GuestAddressSpace;
     use crate::module_registry::GuestModuleRegistry;
-    use crate::import_inventory::{GuestImportProvider, GuestHleExport, GuestHleModule};
+    use crate::import_inventory::{
+        GuestCallTargetCandidate, GuestImportProvider, GuestHleExport, GuestHleModule,
+    };
     use victory_pe::{ExportInfo, ImportEntry, ImportModule, ImportSymbol};
 
     let mut provider_image = GuestImage::map(&fixture(), None).unwrap();
@@ -538,6 +540,33 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
             module_name: "CONSOLE-API.DLL".into(),
         }
     );
+
+    let targets = registry.plan_call_targets(&plan);
+    assert_eq!(targets.unresolved_count(), 0);
+    let GuestCallTargetCandidate::TitleExport { module_id, address } =
+        &targets.bindings[0].target
+    else {
+        panic!("expected a checked guest export target");
+    };
+    assert_eq!(*module_id, provider_id);
+    assert_eq!(address.get(), registry.get(provider_id).unwrap().base + 0x1080);
+    assert!(matches!(
+        &targets.bindings[1].target,
+        GuestCallTargetCandidate::HleExport { module_name, symbol: _ }
+            if module_name == "CONSOLE-API.DLL"
+    ));
+
+    let mut out_of_range = plan.clone();
+    out_of_range.bindings[0].provider = GuestImportProvider::TitleExport {
+        module_id: provider_id,
+        export_rva: u32::MAX,
+    };
+    let invalid_targets = registry.plan_call_targets(&out_of_range);
+    assert_eq!(invalid_targets.unresolved_count(), 1);
+    assert!(matches!(
+        &invalid_targets.bindings[0].target,
+        GuestCallTargetCandidate::Unresolved
+    ));
 
     registry.unload(&mut space, provider_id).unwrap();
     assert!(registry.export_inventory().is_empty());

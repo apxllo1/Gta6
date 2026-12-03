@@ -43,6 +43,64 @@ pub enum GuestImportProvider {
     Unresolved,
 }
 
+/// A guest virtual address. This is never a host pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GuestVirtualAddress(u64);
+
+impl GuestVirtualAddress {
+    pub(crate) const fn from_raw(value: u64) -> Self {
+        Self(value)
+    }
+
+    /// Return the guest virtual address value.
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// A checked destination candidate for a guest import.
+///
+/// Title exports carry guest virtual addresses; HLE exports retain their
+/// declared service identity. Neither variant is directly callable by the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GuestCallTargetCandidate {
+    TitleExport {
+        module_id: GuestModuleId,
+        address: GuestVirtualAddress,
+    },
+    HleExport {
+        module_name: String,
+        symbol: ImportSymbol,
+    },
+    Unresolved,
+}
+
+/// One import and its checked, non-executable target candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestCallTargetBinding {
+    pub importer: GuestModuleId,
+    pub dll: String,
+    pub symbol: ImportSymbol,
+    pub iat_slot_rva: u32,
+    pub delay_load: bool,
+    pub target: GuestCallTargetCandidate,
+}
+
+/// Target-candidate inventory; this is not a callable dispatch table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestCallTargetPlan {
+    pub bindings: Vec<GuestCallTargetBinding>,
+}
+
+impl GuestCallTargetPlan {
+    pub fn unresolved_count(&self) -> usize {
+        self.bindings
+            .iter()
+            .filter(|binding| matches!(&binding.target, GuestCallTargetCandidate::Unresolved))
+            .count()
+    }
+}
+
 /// One import slot and its classified provider candidate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestImportBinding {
