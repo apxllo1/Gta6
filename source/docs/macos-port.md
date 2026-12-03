@@ -124,5 +124,9 @@ GuestImage now has an explicit `map_into` path that copies its headers and
 individual PE sections into GuestAddressSpace. Headers are read-only and
 section permissions come from PE characteristics; gaps remain unmapped and
 writable-executable sections are rejected. The operation is transactional.
-The original GuestImage buffer remains separate, so import patches made after
-mapping are not automatically reflected in the copied address space.
+The original GuestImage buffer remains separate. Loader writes and resolved
+import slots are tracked as sorted, coalesced dirty spans; the explicit
+`sync_into` operation transactionally publishes only those spans into the
+copied address space, preserving unrelated guest writes and the original
+section permissions. This is still a copy-and-publish model, not shared
+backing memory.
