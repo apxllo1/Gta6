@@ -200,3 +200,32 @@ an explicit dependency-graph declaration only: it does not implement an HLE
 service, create a guest module, resolve an import address, or make a module
 executable. The default planner supplies no external names, so all absent
 eager imports remain unresolved and block their importers.
+
+## Typed import binding inventory
+
+The loader now has a separate, non-executing import inventory planner. Given an
+image's parsed imports, a caller-supplied inventory of registered guest-module
+exports, and explicit HLE module/export declarations, it classifies each IAT
+request as a matching guest export, an explicitly declared HLE export, or
+unresolved. Name imports are matched by exact symbol name (the PE hint is not
+treated as identity); ordinal imports are matched by ordinal. DLL and module
+names are compared case-insensitively.
+
+Delay-load imports remain individually marked as delay-load records rather
+than being folded into the eager dependency graph. They still receive a
+provider candidate when an exact declared export is available, but this
+inventory does not perform delay-load resolution or patch their IAT slots.
+Forwarded exports, ambiguous duplicate module/export matches, and absent
+symbols remain unresolved until a dedicated forwarder/resolution policy exists.
+A registered guest DLL with a missing symbol does not silently fall through
+to an HLE module of the same name.
+
+The planner reports guest export RVAs and guest module IDs, never host function
+pointers. HLE matches identify only declarations; they do not imply a callable
+guest ABI thunk exists. This layer does not load modules, mutate image bytes,
+write IAT slots, create bridge thunks, invoke guest code, or declare an image
+safe to start. The current caller supplies the guest export inventory; wiring
+that inventory directly into GuestModuleRegistry is a later integration
+step. Synthetic unit tests cover case-insensitive module matching, named
+exports independent of hint values, ordinal exports, explicit HLE declarations,
+and conservative handling of forwarded, missing, and ambiguous exports.
