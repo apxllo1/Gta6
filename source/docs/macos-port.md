@@ -7,7 +7,7 @@ architecture, builds the `aarch64-apple-darwin` CLI, and publishes a staging
 artifact. A production artifact is built from pushes to `main`.
 
 This is a native macOS **CLI build**, not yet a native macOS game runtime or
-`.app` bundle. The guest image mapper and synthetic CPU execution test do not
+`.app` bundle. The first native launcher preflight is documented in [native-launcher.md](native-launcher.md); it validates the runtime profile and probes Metal, but correctly keeps guest launch blocked. The guest image mapper and synthetic CPU execution test do not
 run a title. `victory run --execute` is not yet a working native macOS
 execution path. The remaining work is guest x86-64-to-ARM64 execution, Xbox
 system-service implementations, guest-call ABI bridges, and full Metal

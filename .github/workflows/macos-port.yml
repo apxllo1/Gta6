@@ -29,6 +29,10 @@ jobs:
         run: test "$(uname -m)" = arm64
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      - name: Check formatting of native launcher changes
+        run: rustfmt --check crates/victory-core/src/launcher.rs apps/victory/src/launcher.rs apps/victory/src/main.rs
+      - name: Test native launcher manifest and preflight model
+        run: cargo test --locked -p victory-core launcher::
       - name: Check formatting of guest module lifecycle changes
         run: rustfmt --check crates/victory-loader/src/module_registry.rs crates/victory-loader/src/import_inventory.rs crates/victory-loader/src/guest_call.rs
       - name: Audit the complete macOS dependency graph for Windows host crates
@@ -57,5 +61,7 @@ jobs:
         run: cargo test --locked -p victory-loader --lib guest_cpu::tests
       - name: Compile the native macOS CLI
         run: cargo check --locked -p victory
+      - name: Exercise native launcher preflight against the Metal device
+        run: cargo run --locked -p victory -- launcher-check launcher/native-macos.example.toml
       - name: Compile MSL, render offscreen, and verify pixel readback
         run: swift crates/victory-gpu/tests/metal_offscreen_smoke.swift
