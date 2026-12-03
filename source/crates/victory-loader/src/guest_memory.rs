@@ -31,6 +31,7 @@ struct GuestMemoryRegion {
     base: u64,
     end: u64,
     permissions: GuestMemoryPermissions,
+    owner: Option<u64>,
     bytes: Vec<u8>,
 }
 
@@ -38,9 +39,15 @@ struct GuestMemoryRegion {
 ///
 /// This is a portable byte-storage and validation layer, not an OS process,
 /// page-table implementation, allocator, or execution environment.
+/// Opaque identity for one atomic group of guest-memory regions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GuestMappingHandle(u64);
+
+/// A sorted set of non-overlapping guest virtual-memory regions.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct GuestAddressSpace {
     regions: Vec<GuestMemoryRegion>,
+    next_mapping_id: u64,
 }
 
 impl GuestAddressSpace {
@@ -55,8 +62,49 @@ impl GuestAddressSpace {
         self.map_bytes(base, bytes, permissions)
     }
 
-    /// Map owned bytes at an exact guest address.
+    /// Map owned bytes at an exact guest address without assigning a group owner.
     pub fn map_bytes(&mut self, base: u64, bytes: Vec<u8>, permissions: GuestMemoryPermissions) -> Result<()> {
+        self.map_bytes_with_owner(base, bytes, permissions, None)
+    }
+
+    /// Atomically map a set of regions and return a handle that owns exactly those regions.
+    ///
+    /// The handle can later unmap its regions without affecting neighboring
+    /// mappings, even when other allocations occupy addresses between them.
+    pub fn map_owned_regions(
+        &mut self,
+        regions: Vec<(u64, Vec<u8>, GuestMemoryPermissions)>,
+    ) -> Result<GuestMappingHandle> {
+        ensure!(!regions.is_empty(), "owned guest mapping must contain at least one region");
+        let id = self.next_mapping_id;
+        let next_id = id.checked_add(1).context("guest mapping handle space exhausted")?;
+        let mut staged = self.clone();
+        for (base, bytes, permissions) in regions {
+            staged.map_bytes_with_owner(base, bytes, permissions, Some(id))?;
+        }
+        staged.next_mapping_id = next_id;
+        *self = staged;
+        Ok(GuestMappingHandle(id))
+    }
+
+    /// Unmap only the regions belonging to a previously returned mapping handle.
+    ///
+    /// Handles are never reused. A stale handle therefore cannot remove a
+    /// later mapping that happens to reuse the same guest virtual address.
+    pub fn unmap_mapping(&mut self, handle: GuestMappingHandle) -> Result<usize> {
+        let count = self.regions.iter().filter(|region| region.owner == Some(handle.0)).count();
+        ensure!(count > 0, "guest mapping handle is stale or unmapped");
+        self.regions.retain(|region| region.owner != Some(handle.0));
+        Ok(count)
+    }
+
+    fn map_bytes_with_owner(
+        &mut self,
+        base: u64,
+        bytes: Vec<u8>,
+        permissions: GuestMemoryPermissions,
+        owner: Option<u64>,
+    ) -> Result<()> {
         ensure!(!bytes.is_empty(), "guest region size must be nonzero");
         permissions.validate()?;
         let size = u64::try_from(bytes.len()).context("guest region size exceeds address width")?;
@@ -69,7 +117,7 @@ impl GuestAddressSpace {
         if insertion < self.regions.len() {
             ensure!(end <= self.regions[insertion].base, "guest region overlaps a mapped region");
         }
-        self.regions.insert(insertion, GuestMemoryRegion { base, end, permissions, bytes });
+        self.regions.insert(insertion, GuestMemoryRegion { base, end, permissions, owner, bytes });
         Ok(())
     }
 
