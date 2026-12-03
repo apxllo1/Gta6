@@ -184,6 +184,10 @@ impl GuestAddressSpace {
             self.regions[first].base >= base && self.regions[last - 1].end <= end,
             "guest unmap range partially overlaps a mapped region"
         );
+        ensure!(
+            self.regions[first..last].iter().all(|region| region.owner.is_none()),
+            "guest unmap range intersects an owned mapping; use its mapping handle"
+        );
         let count = last - first;
         self.regions.drain(first..last);
         Ok(count)
@@ -345,6 +349,22 @@ mod tests {
         assert_eq!(cloned.read(0x3000, 1).unwrap(), &[3]);
         assert_eq!(original.unmap_mapping(original_first).unwrap(), 1);
         assert_eq!(cloned.unmap_mapping(original_first).unwrap(), 1);
+    }
+
+    #[test]
+    fn range_unmap_cannot_partially_remove_an_owned_mapping() {
+        let mut space = GuestAddressSpace::new();
+        let owner = space.map_owned_regions(vec![
+            (0x1000, vec![1; 4], GuestMemoryPermissions::READ_ONLY),
+            (0x3000, vec![3; 4], GuestMemoryPermissions::READ_ONLY),
+        ]).unwrap();
+
+        assert!(space.unmap_range(0x1000, 4).is_err());
+        assert_eq!(space.region_count(), 2);
+        assert_eq!(space.read(0x1000, 1).unwrap(), &[1]);
+        assert_eq!(space.read(0x3000, 1).unwrap(), &[3]);
+        assert_eq!(space.unmap_mapping(owner).unwrap(), 2);
+        assert_eq!(space.region_count(), 0);
     }
 
     #[test]
