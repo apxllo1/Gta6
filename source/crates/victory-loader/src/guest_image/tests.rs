@@ -394,6 +394,7 @@ fn module_registry_tracks_image_identity_and_unloads_only_its_owned_regions() {
     assert_eq!(registry.len(), 1);
     assert_eq!(registry.get(id).unwrap().base, PREFERRED);
     assert_eq!(registry.get(id).unwrap().size, 0x3000);
+    assert_eq!(registry.get(id).unwrap().entry_point, Some(PREFERRED + 0x1000));
     assert_eq!(registry.find_by_name("example.dll").unwrap().id, id);
     assert_eq!(registry.find_by_base(PREFERRED).unwrap().id, id);
     assert!(registry.register_image(&mut space, "EXAMPLE.dll", &image).is_err());
