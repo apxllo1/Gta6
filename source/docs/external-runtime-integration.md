@@ -142,5 +142,8 @@ need persistent mappings but do not retain an unload handle. This is still a
 byte-backed address-space model: ownership and permissions are validated, but
 the implementation does not reserve OS virtual pages or execute guest code.
 
-The regression suite covers atomic failure, independent neighboring mappings,
-stale-handle rejection, and image unload while preserving a stack mapping.
+Range-based unmapping refuses to split an owned mapping; callers must use
+its handle so the complete module is removed as one unit. The regression suite
+covers atomic failure, independent neighboring mappings, stale and cross-clone
+handle rejection, range-unmap protection, and image unload while preserving a
+stack mapping.
