@@ -6,13 +6,17 @@
 //! rename is atomic within the directory, and the staging file is removed
 //! if publication fails.
 
+#[cfg(any(windows, test))]
 use std::path::Path;
+#[cfg(any(windows, test))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(any(windows, test))]
 static NEXT_STAGING: AtomicU64 = AtomicU64::new(0);
 
 /// Writes `bytes` to `path` unless it is already there, using a staging file
 /// unique to this process and call.
+#[cfg(any(windows, test))]
 pub fn write_if_changed(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if std::fs::read(path).is_ok_and(|existing| existing == bytes) {
         return Ok(());

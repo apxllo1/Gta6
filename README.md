@@ -30,6 +30,27 @@ own changes to the code, each one measured on my PC before being kept.
 > your own copy of the title. It is not affiliated with or endorsed by the
 > title's developer or publisher.
 
+## Apple silicon port
+
+Gameplay in **this ViceRecomp repository** still requires Windows. The experimental
+port maps an Xbox executable and includes an Apple silicon CPU smoke test for
+synthetic code only. See the [Apple silicon port status](source/docs/macos-port.md)
+for the checks and the [native macOS architecture plan](source/docs/native-macos-architecture.md)
+for the remaining Windows-host dependencies.
+
+We have also pinned [ProjectLeonida/Mandy-MacOS](https://github.com/ProjectLeonida/Mandy-MacOS)
+as a source-reference submodule at `third_party/mandy-macos`. Its upstream README
+reports an experimental macOS Metal path reaching gameplay at roughly 1.8–3 FPS
+on one M4 Pro, while the x86-64 host runs under Rosetta 2; its FEX-based ARM64
+path is reported to reach WinMain only. This is useful prior art, not a working
+drop-in for ViceRecomp. See the [Mandy-MacOS integration notes](source/docs/mandy-macos-integration.md)
+for the measured claims, architecture mapping, licence notes and integration gates.
+The submodule is not built by our workspace or CI and contains no game payload. Its shader tooling includes a separate RDNA2-to-SPIR-V translator and a SPIR-V-to-MSL/metallib recipe; the translator currently consumes the upstream project's disassembly/work-directory format, so it is not yet wired to our Rust `NativeProgram` API. We have begun a native Rust integration with `victory-shader::msl_catalog`, which reads the upstream shader manifest format; it is metadata support only, not a translator or Metal pipeline loader.
+
+We also pin [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) at `third_party/mandy` as a reference for Xbox GFX10 shader decoding, IR and translation semantics. Its current shader crate emits DXIL for D3D12, not SPIR-V/MSL, so it is not a drop-in Metal compiler. The detailed notes distinguish the D3D12 DXIL emitter from Mandy-MacOS's separate RDNA2-to-SPIR-V translator and SPIR-V-to-MSL toolchain, and explain the remaining integration boundary.
+
+We also pin [G6Recomp](https://github.com/zsy-miao/G6Recomp) at `third_party/g6recomp` as a source reference. The original Kajcsi repository URL now resolves through the maintained `zsy-miao/G6Recomp` repository; this pin is `82ccaa5d4b3f`. G6Recomp is GPL-3.0-or-later and targets Windows x64 with Direct3D 12. Its README says it is early development and not playable, and it contains no game code, data, or assets. It is not a macOS build dependency or a drop-in ARM64/Metal runtime. We will compare its loader, import, memory, analysis and GPU semantics with our Rust implementation before porting individual code, retaining original notices and licences.
+
 ## my PC
 
 | | |
@@ -136,8 +157,8 @@ own copy of the title.
    set them at the top of `tools\settings.ps1`.
 3. Run `BUILD.bat` (first time and after any code change).
 4. Run `PREPARE.bat` and pick Quick (or Full when you have time).
-5. Run `ViceRecomp.bat` from a normal window (not as administrator) and pick
-   a mode:
+5. Run `ViceRecomp.bat` from a normal window (not as administrator) and pick a
+   mode:
    - **1 Quality**: ray tracing on, 10 to 27 fps depending on the scene.
    - **2 Fluidity**: ray tracing off, about 24 fps.
    - **3 Diagnostic**: as Quality, with a detailed log, a little slower.

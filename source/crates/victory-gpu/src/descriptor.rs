@@ -72,6 +72,7 @@ pub(crate) fn heap<'a>(this: This) -> &'a Heap {
 
 impl Heap {
     /// Whether this is a sampler heap.
+    #[cfg(windows)]
     pub(crate) fn samplers(&self) -> bool {
         self.desc.kind == SAMPLERS
     }
@@ -111,6 +112,7 @@ impl Heap {
     }
 
     /// The descriptor index of `handle` in this heap, if it lies in it.
+    #[cfg(windows)]
     pub(crate) fn index(&self, handle: u64) -> Option<u32> {
         let step = u64::from(increment(self.desc.kind)?);
         let at = handle.checked_sub(self.start)?;
@@ -1120,6 +1122,7 @@ pub(crate) const VIEW_TAG: u32 = u32::from_le_bytes(*b"vVIE");
 /// view of placed memory: its address and the number of its shape.
 const KIND_SHIFT: u32 = 30;
 /// Table generations stay below the kind bits (and above 0).
+#[cfg(any(windows, test))]
 const GENERATIONS: u32 = (1 << KIND_SHIFT) - 1;
 const CONSTANT: u32 = 1;
 const PLACED: u32 = 2;
@@ -1154,6 +1157,7 @@ fn kind_words(kind: u32, payload: u64) -> [u32; 2] {
 }
 
 /// The 62 bits two record words carry beside their kind.
+#[cfg(any(windows, test))]
 fn payload(i: u32, generation: u32) -> u64 {
     u64::from(generation & GENERATIONS) << 32 | u64::from(i)
 }
@@ -1178,6 +1182,7 @@ fn constant_words(address: u64, size: u32) -> Option<[u32; 2]> {
 }
 
 /// The constant buffer view [`constant_words`] named.
+#[cfg(any(windows, test))]
 fn constant_of(i: u32, generation: u32) -> View {
     let payload = payload(i, generation);
     let code = (payload >> CONSTANT_ADDRESS_BITS) as u32;
@@ -1219,6 +1224,7 @@ impl Views {
     }
 
     /// The view of placed memory [`placed_words`] named.
+    #[cfg(any(windows, test))]
     fn placed_of(&self, i: u32, generation: u32) -> Option<View> {
         let payload = payload(i, generation);
         let address = payload & ((1 << PLACED_ADDRESS_BITS) - 1);
@@ -1468,6 +1474,7 @@ fn record(handle: u64, view: View) {
 }
 
 /// The title released `resource`: the views naming it go stale.
+#[cfg(any(windows, test))]
 pub(crate) fn forget(resource: usize) {
     #[cfg(windows)]
     WAITING
@@ -1496,6 +1503,7 @@ pub(crate) fn forget(resource: usize) {
 
 /// The view the record words `i` and `generation` name: the one they hold
 /// whole, or the view of entry `i` if `generation` is still its own.
+#[cfg(any(windows, test))]
 fn view_at(i: u32, generation: u32) -> Option<View> {
     match generation >> KIND_SHIFT {
         0 => {
@@ -1510,6 +1518,7 @@ fn view_at(i: u32, generation: u32) -> Option<View> {
 }
 
 /// The words of the record at `handle`, if they are a view's.
+#[cfg(windows)]
 pub(crate) fn record_at(handle: u64) -> Option<[u32; 3]> {
     if handle == 0 {
         return None;
@@ -1520,6 +1529,7 @@ pub(crate) fn record_at(handle: u64) -> Option<[u32; 3]> {
 }
 
 /// The view recorded at `handle`, if one is (and its resource is alive).
+#[cfg(any(windows, test))]
 pub(crate) fn view(handle: u64) -> Option<View> {
     if handle == 0 {
         return None;
@@ -1683,15 +1693,18 @@ pub(crate) extern "system" fn copy(
 }
 
 /// The view recorded at `handle`, if one is.
+#[cfg(windows)]
 pub(crate) fn rtv_record(handle: u64) -> Option<RtvRecord> {
     tagged_record(handle, RTV_TAG)
 }
 
 /// The depth view recorded at `handle`, if one is.
+#[cfg(windows)]
 pub(crate) fn dsv_record(handle: u64) -> Option<RtvRecord> {
     tagged_record(handle, DSV_TAG)
 }
 
+#[cfg(windows)]
 fn tagged_record(handle: u64, tag: u32) -> Option<RtvRecord> {
     if handle == 0 {
         return None;

@@ -114,7 +114,7 @@ pub(crate) fn current() -> u64 {
 }
 
 /// For tests of what is done once a frame.
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub(crate) fn test_advance() {
     FRAME.fetch_add(1, Ordering::Relaxed);
 }

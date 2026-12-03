@@ -739,10 +739,10 @@ extern "system" fn list_type(this: This) -> u32 {
     // SAFETY: `this` is one of our lists.
     unsafe { (*this.cast::<List>()).kind }
 }
-extern "system" fn close(this: This) -> HRESULT {
+extern "system" fn close(_this: This) -> HRESULT {
     let _called = crate::timeline::span("the title's Close");
     #[cfg(windows)]
-    if let Some(host) = host_list(this) {
+    if let Some(host) = host_list(_this) {
         host.close();
     }
     S_OK
@@ -853,6 +853,7 @@ fn host_barrier(list: &crate::host::HostList, b: &Barrier) -> Option<Barrier> {
 
 /// An unordered access barrier on every resource: earlier shader writes
 /// finish before later work reads or writes.
+#[cfg(windows)]
 const UAV_BARRIER: Barrier = Barrier {
     kind: 2,
     flags: 0,
@@ -862,16 +863,16 @@ const UAV_BARRIER: Barrier = Barrier {
 };
 
 /// Returns the console's barrier "actions" (none).
-extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> u32 {
+extern "system" fn barrier(_this: This, _count: u32, _barriers: *const Barrier) -> u32 {
     #[cfg(windows)]
-    if let Some(list) = host_list(this)
-        && !barriers.is_null()
+    if let Some(list) = host_list(_this)
+        && !_barriers.is_null()
     {
-        if count > 0 {
-            with_state(this, |_, state| state.synced());
+        if _count > 0 {
+            with_state(_this, |_, state| state.synced());
         }
-        // SAFETY: the title passes `count` barriers.
-        let barriers = unsafe { std::slice::from_raw_parts(barriers, count as usize) };
+        // SAFETY: the title passes `_count` barriers.
+        let barriers = unsafe { std::slice::from_raw_parts(_barriers, _count as usize) };
         let mut host: Vec<Barrier> = barriers
             .iter()
             .filter_map(|b| host_barrier(list, b))
@@ -1970,20 +1971,22 @@ extern "system" fn draw(_: This) {
 /// shortcut: signatures that change root arguments are dropped (logged
 /// once per signature).
 extern "system" fn execute_indirect(
-    this: This,
+    _this: This,
     signature: This,
     max: u32,
     arguments: This,
     offset: u64,
     count: This,
-    count_offset: u64,
+    _count_offset: u64,
 ) {
     count_draw();
     let Some((stride, args)) = crate::signature::layout(signature) else {
         return;
     };
     let address = crate::resource::buffer_bytes(arguments).map(|(p, _)| p as u64 + offset);
-    let counter = crate::resource::buffer_bytes(count).map(|(p, _)| p as u64 + count_offset);
+    #[cfg(windows)]
+    let counter = crate::resource::buffer_bytes(count).map(|(p, _)| p as u64 + _count_offset);
+    #[cfg(windows)]
     let mut ran = false;
     #[cfg(windows)]
     if let ([[kind, ..]], Some(address)) = (args, address)
@@ -1992,7 +1995,7 @@ extern "system" fn execute_indirect(
         const DISPATCH: u32 = 2;
         const DISPATCH_SINGLE: u32 = 105;
         let kind = if *kind == DISPATCH_SINGLE { DISPATCH } else { *kind };
-        with_state(this, |list, s| {
+        with_state(_this, |list, s| {
             ran = s.execute_indirect(list, (kind, stride, max), address, counter);
         });
     } else {
@@ -2003,6 +2006,7 @@ extern "system" fn execute_indirect(
             count.is_null() || counter.is_some()
         ));
     }
+    #[cfg(windows)]
     if ran {
         return;
     }
@@ -2023,6 +2027,7 @@ extern "system" fn execute_indirect(
 }
 
 /// Indirect executions dropped since the last call.
+#[cfg(windows)]
 pub(crate) fn take_indirect() -> u64 {
     INDIRECT.swap(0, std::sync::atomic::Ordering::Relaxed)
 }
@@ -2085,6 +2090,7 @@ impl ValueWait {
         met
     }
 
+    #[cfg(windows)]
     fn holds(&self) -> bool {
         let bytes = if self.wide { 8 } else { 4 };
         if self.address == 0 {
@@ -2104,6 +2110,12 @@ impl ValueWait {
         self.holds_for(u64::from_le_bytes(raw))
     }
 
+    // There is no host GPU wait evaluator on non-Windows targets.
+    #[cfg(not(windows))]
+    fn holds(&self) -> bool {
+        true
+    }
+
     /// Where the value waited for is: address and bytes.
     #[cfg(windows)]
     pub(crate) fn place(&self) -> (usize, usize) {
@@ -2112,6 +2124,7 @@ impl ValueWait {
 
     /// Whether the wait is met with `value` at its address (its low half
     /// for a 32-bit wait).
+    #[cfg(windows)]
     pub(crate) fn holds_for(&self, value: u64) -> bool {
         let (value, reference) = if self.wide {
             (value, self.reference)
@@ -2142,6 +2155,7 @@ static VALUE_WAITS: std::sync::Mutex<Vec<(usize, ValueWait)>> = std::sync::Mutex
 /// buffer and nothing was lit).
 /// shortcut: a wait holds its whole list (and submission) back, not only
 /// the commands after it.
+#[cfg(windows)]
 pub(crate) fn unmet_waits(lists: &[This]) -> Vec<ValueWait> {
     let mut waits = VALUE_WAITS.lock().unwrap_or_else(|e| e.into_inner());
     let mut unmet = Vec::new();

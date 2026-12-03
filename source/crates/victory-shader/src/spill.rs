@@ -170,7 +170,13 @@ pub fn user_data(p: &mut Program, native: &NativeProgram) -> usize {
                 continue;
             };
             if !inst.name().starts_with("s_load_dword")
-                || !matches!(soffset, Operand::Scalar { code: NULL, .. } | Operand::Const(128))
+                || !matches!(
+                    soffset,
+                    Operand::Scalar {
+                        code: crate::gfx10::NULL,
+                        ..
+                    } | Operand::Const(128)
+                )
                 || offset < 0
                 || offset % 4 != 0
                 || !inst.read(Reg::S(base)).is_some_and(|v| lows.contains(&v))

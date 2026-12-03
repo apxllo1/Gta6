@@ -21,6 +21,7 @@ mod sp3;
 pub use fields::{Cache, Dpp, Fields, NULL, Operand, Sdwa, Valu};
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 use crate::ShaderError;
 
@@ -108,6 +109,53 @@ pub fn decode(code: &[u8]) -> Result<Vec<Instruction>, ShaderError> {
         return Err(isa(w[1].offset, "a branch lands inside an instruction"));
     }
     Ok(list)
+}
+
+/// Formats a contiguous synthetic GFX10 program for Mandy-MacOS's
+/// `shader_ir.parse_file` input format.
+///
+/// The upstream parser advances its program counter using the exact encoding
+/// annotation on each tab-indented instruction. This formatter therefore
+/// preserves the original bytes rather than trying to reconstruct encodings
+/// from printed operands. It rejects unknown opcodes and any code/data gaps:
+/// `decode` follows reachable control flow and is not a linear disassembler.
+///
+/// This is only a disassembly-format adapter. It does not translate the
+/// instructions to SPIR-V or establish that the upstream translator supports
+/// every operand spelling emitted by `Instruction::text`.
+pub fn format_mandy_disassembly(code: &[u8], wave64: bool) -> Result<String, ShaderError> {
+    let instructions = decode(code)?;
+    let mut next = 0usize;
+    let mut output = format!("; native_program code 0x0..0x{:x}\n", code.len());
+
+    for instruction in instructions {
+        if instruction.offset != next {
+            return Err(isa(next, "Mandy disassembly requires contiguous instruction bytes"));
+        }
+        if instruction.name().is_none() {
+            return Err(isa(instruction.offset, "Mandy disassembly cannot format an unknown opcode"));
+        }
+        let end = instruction.offset + instruction.words.len() * 4;
+        let encoding = code
+            .get(instruction.offset..end)
+            .ok_or(isa(instruction.offset, "instruction encoding exceeds program bytes"))?;
+
+        write!(output, "\t{} ; encoding: [", instruction.text(wave64))
+            .expect("writing to a String cannot fail");
+        for (index, byte) in encoding.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            write!(output, "0x{byte:02x}").expect("writing to a String cannot fail");
+        }
+        output.push_str("]\n");
+        next = end;
+    }
+
+    if next != code.len() {
+        return Err(isa(next, "Mandy disassembly refuses trailing data or unreachable code"));
+    }
+    Ok(output)
 }
 
 /// Where execution goes after an instruction.
@@ -318,6 +366,7 @@ fn name(encoding: Encoding, opcode: u16) -> Option<&'static str> {
             0x000..0x100 => (t::VOPC, opcode),
             0x100..0x140 => (t::VOP2, opcode - 0x100),
             0x180..0x200 => (t::VOP1, opcode - 0x180),
+            0x200..0x203 => (t::VINTRP, opcode - 0x200),
             _ => (t::VOP3, opcode),
         },
         Encoding::Vop3p => (t::VOP3P, opcode),
@@ -502,6 +551,21 @@ mod tests {
     }
 
     #[test]
+    fn formats_mandy_disassembly_with_original_instruction_bytes() {
+        let code = bytes(&[S_ENDPGM]);
+        assert_eq!(
+            format_mandy_disassembly(&code, false).unwrap(),
+            "; native_program code 0x0..0x4\n\ts_endpgm ; encoding: [0x00, 0x00, 0x81, 0xbf]\n"
+        );
+    }
+
+    #[test]
+    fn refuses_mandy_disassembly_when_decode_skips_data() {
+        let code = bytes(&[S_ENDPGM, 0x1234_5678]);
+        assert!(format_mandy_disassembly(&code, false).is_err());
+    }
+
+    #[test]
     fn rejects_bad_code() {
         assert!(decode(&[0; 3]).is_err(), "size not a multiple of 4");
         assert!(
@@ -518,5 +582,124 @@ mod tests {
         );
         // s_cbranch_scc0 into the literal of the s_mov_b32 at 4.
         assert!(decode(&bytes(&[sopp(0x04, 1), 0xBE80_03FF, S_ENDPGM, S_ENDPGM])).is_err());
+    }
+}
+
+/// Differential instruction-boundary checks against the MIT-licensed
+/// rdna-isa-ref corpus (LLVM-generated GFX10.1/GFX10.3 encodings).
+/// These are generic ISA test vectors, not title shader data.
+#[cfg(test)]
+mod reference_corpus_tests {
+    use super::{instruction, Encoding};
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn encoding_name(encoding: Encoding) -> &'static str {
+        match encoding {
+            Encoding::Sop2 => "SOP2",
+            Encoding::Sopk => "SOPK",
+            Encoding::Sop1 => "SOP1",
+            Encoding::Sopc => "SOPC",
+            Encoding::Sopp => "SOPP",
+            Encoding::Smem => "SMEM",
+            Encoding::Vop2 => "VOP2",
+            Encoding::Vop1 => "VOP1",
+            Encoding::Vopc => "VOPC",
+            Encoding::Vop3 => "VOP3",
+            Encoding::Vop3p => "VOP3P",
+            Encoding::Vintrp => "VINTRP",
+            Encoding::Ds => "DS",
+            Encoding::Mubuf => "MUBUF",
+            Encoding::Mtbuf => "MTBUF",
+            Encoding::Mimg => "MIMG",
+            Encoding::Exp => "EXP",
+            Encoding::Flat => "FLAT",
+            Encoding::Global => "GLOBAL",
+            Encoding::Scratch => "SCRATCH",
+        }
+    }
+
+    #[test]
+    fn llvm_gfx10_corpus_matches_encoding_opcode_and_length() {
+        let corpus = include_str!("../../tests/fixtures/rdna2_llvm_corpus.txt");
+        let mut checked = 0usize;
+        let mut failures = Vec::new();
+
+        for line in corpus
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            assert_eq!(fields.len(), 5, "bad corpus row: {line}");
+            let (cpu, expected_encoding, expected_opcode, expected_name, hex) = (
+                fields[0],
+                fields[1],
+                fields[2].parse::<u16>().unwrap(),
+                fields[3],
+                fields[4],
+            );
+            let code = bytes(hex);
+            let expected_dwords = code.len() / 4;
+
+            match instruction(&code, 0) {
+                Ok(actual)
+                    if encoding_name(actual.encoding) == expected_encoding
+                        && actual.opcode == expected_opcode
+                        && actual.words.len() == expected_dwords =>
+                {
+                    // Our table follows GFX10.3 naming. GFX10.1 opcode names
+                    // legitimately differ, so only compare names for gfx1030.
+                    if cpu == "gfx1030" && actual.name() != Some(expected_name) {
+                        failures.push(format!("{line}\n    -> name {:?}", actual.name()));
+                    }
+                }
+                other => failures.push(format!("{line}\n    -> {other:?}")),
+            }
+            checked += 1;
+        }
+
+        assert!(checked > 2_900, "reference corpus unexpectedly small: {checked}");
+        assert!(
+            failures.is_empty(),
+            "{} of {checked} LLVM corpus instructions differ:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn independently_assembled_hard_cases_have_correct_lengths() {
+        let corpus = include_str!("../../tests/fixtures/rdna2_hard_cases.txt");
+        let mut checked = 0usize;
+        let mut failures = Vec::new();
+
+        for line in corpus
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            assert!(fields.len() >= 4, "bad hard-case row: {line}");
+            let expected_dwords = fields[2].parse::<usize>().unwrap();
+            let code = bytes(fields[3]);
+
+            match instruction(&code, 0) {
+                Ok(actual) if actual.words.len() == expected_dwords => {}
+                other => failures.push(format!("{line}\n    -> {other:?}")),
+            }
+            checked += 1;
+        }
+
+        assert!(checked >= 140, "hard-case corpus unexpectedly small: {checked}");
+        assert!(
+            failures.is_empty(),
+            "{} of {checked} independently assembled hard cases differ:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
     }
 }
