@@ -598,7 +598,7 @@ fn twin_texture(
 }
 
 /// The typeless format of a format's family (itself if it has none).
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub(crate) fn family(format: u32) -> u32 {
     const FAMILIES: [(u32, u32); 22] = [
         (1, 4),
