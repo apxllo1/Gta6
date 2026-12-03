@@ -550,7 +550,7 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
     assert_eq!(after_unload.hle_export_count(), 1);
     assert_eq!(after_unload.unresolved_count(), 1);
     assert!(matches!(
-        after_unload.bindings[0].provider,
+        &after_unload.bindings[0].provider,
         GuestImportProvider::Unresolved
     ));
 }
