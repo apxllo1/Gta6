@@ -401,6 +401,11 @@ fn module_registry_tracks_image_identity_and_unloads_only_its_owned_regions() {
     assert_eq!(registry.len(), 1);
     assert_eq!(space.region_count(), 4);
 
+    // A registry cannot unload its mapping from an unrelated address-space snapshot.
+    let mut unrelated_space = GuestAddressSpace::new();
+    assert!(registry.unload(&mut unrelated_space, id).is_err());
+    assert_eq!(registry.len(), 1);
+
     let unloaded = registry.unload(&mut space, id).unwrap();
     assert_eq!(unloaded.name, "Example.DLL");
     assert!(registry.is_empty());
