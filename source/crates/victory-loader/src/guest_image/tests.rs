@@ -385,7 +385,14 @@ fn module_registry_tracks_image_identity_and_unloads_only_its_owned_regions() {
     use crate::guest_memory::{GuestAddressSpace, GuestMemoryPermissions};
     use crate::module_registry::GuestModuleRegistry;
 
-    let image = GuestImage::map(&fixture(), None).unwrap();
+    let mut image = GuestImage::map(&fixture(), None).unwrap();
+    image.info.imports = vec![
+        victory_pe::ImportModule { dll: "Kernel32.dll".into(), entries: vec![] },
+        victory_pe::ImportModule { dll: "KERNEL32.DLL".into(), entries: vec![] },
+    ];
+    image.info.delay_imports = vec![
+        victory_pe::ImportModule { dll: "User32.dll".into(), entries: vec![] },
+    ];
     let mut space = GuestAddressSpace::new();
     space.map_zeroed(0x7000_0000, 0x1000, GuestMemoryPermissions::READ_WRITE).unwrap();
     let mut registry = GuestModuleRegistry::default();
@@ -395,6 +402,12 @@ fn module_registry_tracks_image_identity_and_unloads_only_its_owned_regions() {
     assert_eq!(registry.get(id).unwrap().base, PREFERRED);
     assert_eq!(registry.get(id).unwrap().size, 0x3000);
     assert_eq!(registry.get(id).unwrap().entry_point, Some(PREFERRED + 0x1000));
+    let dependencies = &registry.get(id).unwrap().dependencies;
+    assert_eq!(dependencies.len(), 2);
+    assert_eq!(dependencies[0].name, "Kernel32.dll");
+    assert!(!dependencies[0].delay_load);
+    assert_eq!(dependencies[1].name, "User32.dll");
+    assert!(dependencies[1].delay_load);
     assert_eq!(registry.find_by_name("example.dll").unwrap().id, id);
     assert_eq!(registry.find_by_base(PREFERRED).unwrap().id, id);
     assert!(registry.register_image(&mut space, "EXAMPLE.dll", &image).is_err());
