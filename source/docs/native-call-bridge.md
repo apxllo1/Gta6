@@ -52,7 +52,7 @@ dispatcher rather than jumping to an untranslated guest address.
 ## Proposed implementation stages
 
 1. **Specify a narrow call ABI.** Start with a small set of fixed signatures
-   and explicit argument/result types. Do not claim general Windows x64 ABI
+   and explicit argument/result types. Do not claim general Xbox x64 ABI
    support from a few scalar tests.
 2. **Add a guest-call target abstraction.** Distinguish a native host function
    from a guest-callable trampoline in the resolver/runtime interfaces.
@@ -128,7 +128,7 @@ address ranges before writing either, then records the callee-entry RSP. Return
 reads the stored address through GuestAddressSpace and advances RSP. The stack
 is still one region and is not connected to a CPU dispatcher or OS guard pages.
 
-This remains a deliberately incomplete Windows x64 ABI model. It does not
+This remains a deliberately incomplete Xbox x64 ABI model. It does not
 model f32 argument classification, vectors or aggregates as arguments/results,
 variadic metadata, actual RSP setup, writing a return address, executing a
 callee, guest pointers, callbacks, or ARM64 host adaptation. The register-state and call-transition types manipulate data only and do not

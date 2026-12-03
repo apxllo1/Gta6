@@ -1,6 +1,6 @@
 [package]
 name = "victory-gpu"
-description = "D3D12.X command streams and GPU memory, translated onto host D3D12."
+description = "Xbox D3D12.X command semantics with a native macOS Metal backend."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

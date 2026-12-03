@@ -9,7 +9,7 @@
                                                     ▼
                                          cache_dir: converted data
                                                     │
- game executable ─► victory-loader ────► title code (native x86-64)
+ game executable ─► victory-loader ────► Xbox x86-64 guest code (translated on ARM64)
                     prepare, map, bind      │ imports
                                             ▼
                                          victory-hle ── Xbox HLE services (implemented on macOS)
@@ -31,10 +31,10 @@ Converting them ahead of time from files is only a warm-up.
 |-------|------|
 | `victory-core` | config, asset-policy guard, logging |
 | `victory-pe` | read-only PE32+ and import-library analysis |
-| `victory-loader` | prepare, map, bind and start the title image |
-| `victory-hle` | console API implementations, host pass-through policy |
-| `victory-gpu` | D3D12.X objects, command lists and GPU memory → host D3D12 |
-| `victory-shader` | Xbox shader containers → host shaders |
+| `victory-loader` | parse, map and prepare Xbox guest images; execution backend is in progress |
+| `victory-hle` | Xbox system-service implementations backed by native macOS APIs (in progress) |
+| `victory-gpu` | Xbox D3D12.X semantics translated to native Metal (partial backend) |
+| `victory-shader` | Xbox shader containers and GFX10 analysis; Metal shader backend in progress |
 | `victory-formats` | the GPU's texture layouts (sizes, tiling, detiling), BCPack, audio codecs |
 | `victory-pipeline` | converter trait, content-addressed cache |
 | `victory-game` | the title-specific formats, build identities, hooks |
@@ -45,25 +45,23 @@ Converting them ahead of time from files is only a warm-up.
 Everything except `victory-game` is platform-level and can be tested with
 any Xbox Series title.
 
-## Import resolution
+## Xbox import resolution
 
-For every `dll!function` the title imports, in order:
+Xbox imports are guest API contracts, not imports from macOS system libraries.
+The Mac runtime resolves them in this order:
 
-1. a native macOS implementation of the required Xbox service;
-2. a title-owned guest module resolved in the Xbox guest address space;
-3. an explicit unresolved-import report until a correct guest-call adapter
-   exists. The Mac host must never resolve Xbox imports by forwarding them to
-   a Windows PC DLL or by inventing a host function pointer.
+1. a native macOS implementation of the required Xbox service, exposed through
+   an explicit guest-call adapter;
+2. a title-owned guest module in the Xbox guest address space;
+3. an unresolved-import report until a correct implementation and adapter exist.
 
-`LoadLibrary*` of a console-only DLL we implement (e.g. `xgameruntime.dll`)
-returns a pseudo handle; `GetProcAddress` on it finds our functions.
-`LoadLibrary*` of a title DLL returns its mapped image, mapping it first if
-nothing imports it. By name, as by import, a title gets only host DLLs
-`HostPolicy` passes through, and `GetProcAddress` on one returns our
-override where import binding would.
-`QueryApiImpl` hands out our runtime objects by provider and interface id
-(`victory-hle::modules::xgameruntime` lists the areas); online areas answer
-as an offline console. Game saves are files under `VICTORY_DATA_DIR`.
+There is no Windows-PC host DLL pass-through in the target architecture.
+Names such as `kernel32`, `xgameruntime`, and `D3D12.X` identify guest
+interfaces or compatibility contracts; they do not authorize loading a
+Windows DLL on macOS. Module handles, symbol lookup, TLS, dependencies, and
+unload are owned by the Mac guest-module registry. No import is assigned an
+arbitrary native function pointer.
+
 
 Title storage is a drive on the console, and titles build paths on that.
 `victory-hle::modules::files` binds every path-taking title import

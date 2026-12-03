@@ -37,7 +37,7 @@ Do not mechanically delete every occurrence of "Windows". Some are part of the g
 | GPU | Most D3D12.X command processing and resource/pipeline modules are Windows-only. `metal.rs` and `metal_backend.rs` are macOS-only but currently provide basic Metal resource/transfer operations and smoke tests. | A Metal implementation of the D3D12.X device, queues, command lists, resources, descriptors, fences, pipelines, residency, and presentation is not present. |
 | Shaders | The shader crate parses Xbox DXBC/DXIL and GFX10 code. Its current host emitter produces DXIL for host D3D12; the host validator is Windows-only. | Need a Metal shader backend (MSL or a suitable intermediate representation), Xbox semantic parity, resource/binding translation, and GPU correctness tests. |
 | Pipeline/cache | Offline pipeline conversion and shader cache infrastructure exist, but host pipeline creation is Windows-specific. | Define portable cache keys and a Metal pipeline creation/cache path. |
-| App/runtime | README and `source/docs/macos-port.md` state that gameplay still requires Windows. Existing macOS checks are synthetic and explicitly do not run the title. | A macOS-native app lifecycle, event loop, input, audio, storage, crash reporting, and present path are still needed. |
+| App/runtime | A native Apple-silicon CLI builds. The actual title execution path remains the legacy Windows-host path; macOS checks are synthetic and do not run a title. | Build a Mac-native app lifecycle, event loop, input, audio, storage, crash reporting, and presentation path, then connect the guest CPU/HLE/GPU backends. |
 
 ## Upstream prior art: Mandy-MacOS
 
