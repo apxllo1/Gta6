@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 use crate::guest_image::GuestImage;
 use crate::guest_memory::{GuestAddressSpace, GuestMappingHandle};
+use crate::import_inventory::GuestExportModule;
+use victory_pe::ExportInfo;
 
 /// Stable identity assigned to one module registration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -75,6 +77,7 @@ pub struct GuestUnresolvedDependency {
 #[derive(Debug)]
 struct RegisteredModule {
     info: GuestModuleInfo,
+    exports: Vec<ExportInfo>,
     mapping: GuestMappingHandle,
 }
 
@@ -164,7 +167,14 @@ impl GuestModuleRegistry {
             entry_point: image.entry_address(),
             dependencies,
         };
-        self.modules.insert(id, RegisteredModule { info, mapping });
+        self.modules.insert(
+            id,
+            RegisteredModule {
+                info,
+                exports: image.info.exports.clone(),
+                mapping,
+            },
+        );
         self.next_id = next_id;
         Ok(id)
     }
@@ -210,6 +220,21 @@ impl GuestModuleRegistry {
 
     pub fn iter(&self) -> impl Iterator<Item = &GuestModuleInfo> {
         self.modules.values().map(|module| &module.info)
+    }
+
+    /// Snapshot the parsed exports of every registered guest module.
+    ///
+    /// Export RVAs remain guest-relative metadata; this does not expose host
+    /// pointers or imply that the exports are callable.
+    pub fn export_inventory(&self) -> Vec<GuestExportModule> {
+        self.modules
+            .values()
+            .map(|module| GuestExportModule {
+                id: module.info.id,
+                name: module.info.name.clone(),
+                exports: module.exports.clone(),
+            })
+            .collect()
     }
 
     /// Plan deterministic eager dependency order for the currently registered modules.
