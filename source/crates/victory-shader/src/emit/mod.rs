@@ -898,7 +898,8 @@ fn signature(part: &[u8]) -> Result<Vec<container::SigElement>, ShaderError> {
     let count = u32_at(part, 0)? as usize;
     let base = u32_at(part, 4)? as usize;
     let mut out = Vec::with_capacity(count);
-    for i in 0..count {
+
+[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]    for i in 0..count {
         let at = base + 32 * i;
         let name_at = u32_at(part, at + 4)? as usize;
         let name = part
@@ -1185,7 +1186,7 @@ mod tests {
         let st = structure::structure(&p).unwrap();
         let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
         let io = io::raise(&p, &native).unwrap();
-        let _out = emit(&c, &native, &p, &st, &io, &res).unwrap();
+        let out = emit(&c, &native, &p, &st, &io, &res).unwrap();
         // dxil.dll, where there is one, checks the flags against the module.
         #[cfg(windows)]
         if let Ok(mut v) = super::validator::Validator::load(
@@ -1278,7 +1279,7 @@ mod tests {
         let st = structure::structure(&p).unwrap();
         let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
         let io = io::raise(&p, &native).unwrap();
-        let out = emit(&c, &native, &p, &st, &io, &res).unwrap();
+        let _out = emit(&c, &native, &p, &st, &io, &res).unwrap();
         #[cfg(windows)]
         if let Ok(mut v) = super::validator::Validator::load(
             super::validator::Validator::default_path().as_deref(),
@@ -1798,7 +1799,8 @@ mod tests {
             0x080C_0506,  // v_sub_f32 v6, v6, v2
             0xF800_180F,
             0x0302_0504, // exp mrt0 v4, v5, v2, v3 done vm
-            0xBF81_0000,
+
+[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]            0xBF81_0000,
         ]);
         let _ = 6;
         let mut native = emit_native(&words, 1 << 1 | 1 << 8 | 1 << 9);
@@ -2698,7 +2700,8 @@ mod atomic_tests {
                 }],
                 used: vec![],
                 io: StageIo::Cs(ComputeIo {
-                    rsrc2: 2,
+
+[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]                    rsrc2: 2,
                     threads: [32, 1, 1],
                 }),
                 code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
@@ -3202,3 +3205,5 @@ mod barycentric_tests {
         assert!(pixel(&words, PERSP_CENTER).is_err());
     }
 }
+
+[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
