@@ -30,7 +30,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - name: Check formatting of native launcher changes
-        run: rustfmt --edition 2024 --check crates/victory-core/src/launcher.rs apps/victory/src/launcher.rs
+        run: cargo fmt --check -p victory-core -p victory
       - name: Test native launcher manifest and preflight model
         run: 'cargo test --locked -p victory-core launcher::'
       - name: Check formatting of guest module lifecycle changes
