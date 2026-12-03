@@ -30,10 +30,14 @@ struct RegisteredModule {
 }
 
 /// Owns the registration and unload lifecycle for modules in one guest process.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct GuestModuleRegistry {
     modules: BTreeMap<GuestModuleId, RegisteredModule>,
     next_id: u64,
+}
+
+impl Default for GuestModuleRegistry {
+    fn default() -> Self { Self::new() }
 }
 
 impl GuestModuleRegistry {
