@@ -196,6 +196,23 @@ impl GuestAddressSpace {
 
     pub fn region_count(&self) -> usize { self.regions.len() }
 
+    /// Check execute metadata for an address owned by one exact module mapping.
+    ///
+    /// This is guest permission metadata only; it does not create executable
+    /// host memory or authorize the host to call the mapped bytes.
+    pub(crate) fn is_executable_in_mapping(
+        &self,
+        handle: GuestMappingHandle,
+        address: u64,
+    ) -> bool {
+        self.regions.iter().any(|region| {
+            region.owner == Some(handle.0)
+                && address >= region.base
+                && address < region.end
+                && region.permissions.execute
+        })
+    }
+
     pub fn permissions_at(&self, address: u64) -> Option<GuestMemoryPermissions> {
         self.regions.iter().find(|region| address >= region.base && address < region.end).map(|region| region.permissions)
     }

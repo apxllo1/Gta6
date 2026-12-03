@@ -260,11 +260,14 @@ impl GuestModuleRegistry {
 
     /// Convert import provider metadata into checked guest-address candidates.
     ///
-    /// Export RVAs must fall inside the currently registered provider image.
-    /// This does not verify executable page permissions, write IAT slots,
-    /// create thunks, or invoke guest/HLE code. A later execution layer must
-    /// perform executable-region validation and the actual ABI transition.
-    pub fn plan_call_targets(&self, imports: &GuestImportBindingPlan) -> GuestCallTargetPlan {
+    /// Export RVAs must fall inside the provider image and its owned executable
+    /// mapping. Execute permissions are guest metadata only, not host page rights.
+    /// This does not write IAT slots, create thunks, or invoke guest/HLE code.
+    pub fn plan_call_targets(
+        &self,
+        address_space: &GuestAddressSpace,
+        imports: &GuestImportBindingPlan,
+    ) -> GuestCallTargetPlan {
         let bindings = imports
             .bindings
             .iter()
@@ -278,7 +281,10 @@ impl GuestModuleRegistry {
                         .and_then(|module| {
                             let image_end = module.base.checked_add(module.size)?;
                             let address = module.base.checked_add(u64::from(*export_rva))?;
-                            (address < image_end).then_some(GuestCallTargetCandidate::TitleExport {
+                            (address < image_end
+                                && address_space
+                                    .is_executable_in_mapping(module.mapping, address))
+                            .then_some(GuestCallTargetCandidate::TitleExport {
                                 module_id: *module_id,
                                 address: GuestVirtualAddress::from_raw(address),
                             })

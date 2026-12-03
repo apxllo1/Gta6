@@ -467,7 +467,7 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
     provider_image.info.exports = vec![ExportInfo {
         name: Some("CreateDevice".into()),
         ordinal: 7,
-        rva: Some(0x1080),
+        rva: Some(0x1000),
         forward: None,
     }];
 
@@ -517,7 +517,7 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
     assert_eq!(snapshot[0].exports.len(), 1);
     assert_eq!(snapshot[0].exports[0].name.as_deref(), Some("CreateDevice"));
     assert_eq!(snapshot[0].exports[0].ordinal, 7);
-    assert_eq!(snapshot[0].exports[0].rva, Some(0x1080));
+    assert_eq!(snapshot[0].exports[0].rva, Some(0x1000));
 
     let plan = registry.plan_imports_for_image(
         crate::module_registry::GuestModuleId::from_raw(900),
@@ -531,7 +531,7 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
         plan.bindings[0].provider,
         GuestImportProvider::TitleExport {
             module_id: provider_id,
-            export_rva: 0x1080,
+            export_rva: 0x1000,
         }
     );
     assert_eq!(
@@ -541,7 +541,7 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
         }
     );
 
-    let targets = registry.plan_call_targets(&plan);
+    let targets = registry.plan_call_targets(&space, &plan);
     assert_eq!(targets.unresolved_count(), 0);
     let GuestCallTargetCandidate::TitleExport { module_id, address } =
         &targets.bindings[0].target
@@ -549,7 +549,7 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
         panic!("expected a checked guest export target");
     };
     assert_eq!(*module_id, provider_id);
-    assert_eq!(address.get(), registry.get(provider_id).unwrap().base + 0x1080);
+    assert_eq!(address.get(), registry.get(provider_id).unwrap().base + 0x1000);
     assert!(matches!(
         &targets.bindings[1].target,
         GuestCallTargetCandidate::HleExport { module_name, symbol: _ }
@@ -561,14 +561,28 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
         module_id: provider_id,
         export_rva: u32::MAX,
     };
-    let invalid_targets = registry.plan_call_targets(&out_of_range);
+    let invalid_targets = registry.plan_call_targets(&space, &out_of_range);
     assert_eq!(invalid_targets.unresolved_count(), 1);
     assert!(matches!(
         &invalid_targets.bindings[0].target,
         GuestCallTargetCandidate::Unresolved
     ));
 
+    let mut non_executable = plan.clone();
+    non_executable.bindings[0].provider = GuestImportProvider::TitleExport {
+        module_id: provider_id,
+        export_rva: 0x2000,
+    };
+    let non_executable_targets = registry.plan_call_targets(&space, &non_executable);
+    assert_eq!(non_executable_targets.unresolved_count(), 1);
+    assert!(matches!(
+        &non_executable_targets.bindings[0].target,
+        GuestCallTargetCandidate::Unresolved
+    ));
+
     registry.unload(&mut space, provider_id).unwrap();
+    let stale_targets = registry.plan_call_targets(&space, &plan);
+    assert_eq!(stale_targets.unresolved_count(), 1);
     assert!(registry.export_inventory().is_empty());
     let after_unload = registry.plan_imports_for_image(
         crate::module_registry::GuestModuleId::from_raw(900),
