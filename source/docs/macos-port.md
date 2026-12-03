@@ -13,6 +13,9 @@ execution path. The remaining work is guest x86-64-to-ARM64 execution, Xbox
 system-service implementations, guest-call ABI bridges, and full Metal
 translation/presentation.
 
+
+The external implementation comparison and integration sequence are tracked in [external-runtime-integration.md](external-runtime-integration.md). The pinned Mandy Mac repository is the primary native-host/Metal reference; Mandy's portable crates and G6Recomp are comparative references, not drop-in game files or a ready-made Mac runtime.
+
 The Mac is the host platform. Xbox executable formats and the guest's x86-64
 calling convention remain part of the compatibility target; those guest
 interfaces are not Windows host dependencies. The Mac workflow does not
