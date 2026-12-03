@@ -64,6 +64,23 @@ direct code reuse is unnecessary.
    safely load and execute supported guest modules. Until then the CLI must
    report unsupported execution clearly.
 
+## Explicit guest-call contracts
+
+`victory-loader::guest_call` adds a metadata-only contract between a resolved
+import target and the existing scalar Windows x64 frame model. A contract
+requires an explicit caller-supplied signature; PE import names and ordinals
+are not used to guess argument or return types. The current contract subset
+covers integer and raw f64 scalar arguments, with void/integer/f64 return
+classes.
+
+Contract creation rejects unresolved imports and delay-load imports that have
+not passed through a runtime resolution path. Preparing a call checks argument
+count and scalar kinds before using the existing frame marshaller. The result
+retains the import/target identity and expected return class, but it does not
+allocate or write a guest stack, create a thunk, invoke an HLE implementation,
+or enter guest code. Structs, vectors, callbacks, variadic calls, exception
+unwinding, and the ARM64-to-x86-64 transition remain unsupported.
+
 ## Current truth
 
 The current `victory` application is a native Apple-silicon CLI build. The

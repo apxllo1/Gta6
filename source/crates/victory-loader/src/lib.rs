@@ -26,6 +26,7 @@ mod crash;
 pub mod descriptor_sites;
 pub mod frame_rate;
 pub mod guest_abi;
+pub mod guest_call;
 pub mod guest_cpu;
 pub mod guest_image;
 pub mod import_inventory;
@@ -56,6 +57,10 @@ pub use crash::{
 };
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use crash::save_on_crash;
+pub use guest_call::{
+    GuestCallAbi, GuestCallContract, GuestCallSignature, GuestReturnKind, GuestScalarKind,
+    PreparedGuestCall,
+};
 pub use import_inventory::{
     GuestCallTargetBinding, GuestCallTargetCandidate, GuestCallTargetPlan, GuestExportModule,
     GuestHleExport, GuestHleModule, GuestImportBinding, GuestImportBindingPlan,

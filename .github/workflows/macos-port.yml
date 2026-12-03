@@ -41,6 +41,8 @@ jobs:
         run: cargo test --locked -p victory-loader --lib import_inventory::tests
       - name: Test guest Windows x64 call-frame, stack, return, and preservation models
         run: 'cargo test --locked -p victory-loader --lib guest_abi::'
+      - name: Test explicit guest-call contract validation
+        run: cargo test --locked -p victory-loader --lib guest_call::tests
       - name: Test guest address-space mapping and permissions
         run: 'cargo test --locked -p victory-loader --lib guest_memory::'
       - name: Test x86-64 leaf translation and run it as ARM64
