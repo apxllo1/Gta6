@@ -38,10 +38,6 @@ struct GuestMemoryRegion {
     bytes: Vec<u8>,
 }
 
-/// A sorted set of non-overlapping guest virtual-memory regions.
-///
-/// This is a portable byte-storage and validation layer, not an OS process,
-/// page-table implementation, allocator, or execution environment.
 /// Opaque identity for one atomic group of guest-memory regions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GuestMappingHandle(u64);
@@ -67,6 +63,20 @@ impl GuestAddressSpace {
     /// Map owned bytes at an exact guest address without assigning a group owner.
     pub fn map_bytes(&mut self, base: u64, bytes: Vec<u8>, permissions: GuestMemoryPermissions) -> Result<()> {
         self.map_bytes_with_owner(base, bytes, permissions, None)
+    }
+
+    /// Atomically map a set of ordinary regions without assigning an owner.
+    pub(crate) fn map_regions(
+        &mut self,
+        regions: Vec<(u64, Vec<u8>, GuestMemoryPermissions)>,
+    ) -> Result<()> {
+        ensure!(!regions.is_empty(), "guest mapping must contain at least one region");
+        let mut staged = self.clone();
+        for (base, bytes, permissions) in regions {
+            staged.map_bytes(base, bytes, permissions)?;
+        }
+        *self = staged;
+        Ok(())
     }
 
     /// Atomically map a set of regions and return a handle that owns exactly those regions.
