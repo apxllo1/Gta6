@@ -401,7 +401,7 @@ mod dependency_plan_tests {
             module(1, "game.exe", &[("missing.dll", false), ("late.dll", true)]),
             module(2, "independent.dll", &[]),
         ];
-        let plan = plan_module_dependencies(&modules);
+        let plan = plan_module_dependencies(&modules, &[]);
         assert_eq!(plan.load_order, [GuestModuleId(2)]);
         assert_eq!(plan.blocked_by_missing, [GuestModuleId(1)]);
         assert_eq!(
@@ -441,7 +441,7 @@ mod dependency_plan_tests {
             module(2, "second.dll", &[("first.dll", false)]),
             module(3, "independent.dll", &[]),
         ];
-        let plan = plan_module_dependencies(&modules);
+        let plan = plan_module_dependencies(&modules, &[]);
         assert_eq!(plan.load_order, [GuestModuleId(3)]);
         assert!(plan.blocked_by_missing.is_empty());
         assert_eq!(plan.blocked_by_cycle, [GuestModuleId(1), GuestModuleId(2)]);
