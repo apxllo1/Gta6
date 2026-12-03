@@ -2444,7 +2444,7 @@ mod tests {
             };
             let cs = super::HostShader {
                 stage: super::HwStage::Cs,
-                dxil: _dxil,
+                dxil,
                 user_data: l.user_data,
                 samplers: Vec::new(),
                 static_samplers: Vec::new(),
@@ -2580,18 +2580,18 @@ mod tests {
             mesh_stride: 0,
         })
         .unwrap();
-        let mut dxil = l.dxil;
+        let _dxil = l.dxil;
         #[cfg(windows)]
         if let Ok(mut v) = super::validator::Validator::load(
             super::validator::Validator::default_path().as_deref(),
         ) {
-            v.validate(&mut dxil).unwrap();
+            v.validate(&mut _dxil.clone()).unwrap();
         }
         #[cfg(windows)]
         if let Ok(host) = super::host::Host::new(false) {
             let cs = super::HostShader {
                 stage: super::HwStage::Cs,
-                dxil,
+                dxil: _dxil,
                 user_data: l.user_data,
                 samplers: Vec::new(),
                 static_samplers: Vec::new(),
