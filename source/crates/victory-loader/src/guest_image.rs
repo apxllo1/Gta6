@@ -192,7 +192,7 @@ impl GuestImage {
     /// Use map_into_owned when the caller needs to unload this image without
     /// affecting unrelated regions in the same address space.
     pub fn map_into(&self, address_space: &mut GuestAddressSpace) -> Result<()> {
-        self.map_into_owned(address_space).map(|_| ())
+        address_space.map_regions(self.mapping_regions()?)
     }
 
     /// Map the image as one owned group and return its unload handle.
@@ -201,6 +201,10 @@ impl GuestImage {
     /// handle removes only these image regions; stacks and other modules remain
     /// mapped even if their addresses lie between this image's sections.
     pub fn map_into_owned(&self, address_space: &mut GuestAddressSpace) -> Result<GuestMappingHandle> {
+        address_space.map_owned_regions(self.mapping_regions()?)
+    }
+
+    fn mapping_regions(&self) -> Result<Vec<(u64, Vec<u8>, GuestMemoryPermissions)>> {
         const IMAGE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
         const IMAGE_SCN_MEM_READ: u32 = 0x4000_0000;
         const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
@@ -235,8 +239,7 @@ impl GuestImage {
                 permissions,
             ));
         }
-
-        address_space.map_owned_regions(regions)
+        Ok(regions)
     }
 
     /// Publish loader-modified image bytes into a previously mapped address space.
