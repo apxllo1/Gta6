@@ -8,7 +8,7 @@ Add a first-party macOS graphics backend to VIctory. Keep the game's Xbox D3D12.
 
 The target is a compatibility runtime, not a source-code port of the game. A compatible executable and its required assets are still needed. CPU execution, OS/API compatibility, graphics, audio, input, and storage are separate requirements; a Metal backend alone cannot launch the game.
 
-## What exists on `dev` today
+## What exists on `main` today
 
 - `victory-gpu/src/lib.rs` describes D3D12.X on host D3D12. Its `host`, `draw`, resource upload/texture, and related execution modules are gated to Windows.
 - `victory-gpu/src/host.rs` directly owns Win32 windowing, DXGI, D3D12 device/queue/fence and descriptor heaps. It is not a portable backend abstraction.

@@ -39,7 +39,7 @@ jobs:
         run: cargo test --locked -p victory-loader --lib guest_image::tests
       - name: Test guest import inventory classification
         run: cargo test --locked -p victory-loader --lib import_inventory::tests
-      - name: Test guest Windows x64 call-frame, stack, return, and preservation models
+      - name: Test Xbox x64 guest call-frame, stack, return, and preservation models
         run: 'cargo test --locked -p victory-loader --lib guest_abi::'
       - name: Test explicit guest-call contract validation
         run: cargo test --locked -p victory-loader --lib guest_call::tests

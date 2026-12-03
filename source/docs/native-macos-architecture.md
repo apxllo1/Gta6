@@ -2,11 +2,32 @@
 
 ## Goal and terminology
 
+**Host target: Apple silicon macOS only.** The runtime must be built as a
+native `aarch64-apple-darwin` process and use Apple host facilities directly:
+Mach VM for guest address-space management, macOS threads/synchronization,
+AppKit for windows/input, Metal for graphics, and native macOS audio/storage.
+No Windows installation, Windows host loader, Win32 host API forwarding, Wine,
+or CrossOver belongs in the Mac execution path.
+
+Xbox is the guest platform, not a Windows PC. Keep only the guest-facing
+contracts the Xbox title actually requires: Xbox image/container metadata,
+guest x86-64 instructions and calling convention, Xbox imports/HLE, D3D12.X
+resource/command semantics, and shader formats. Implement those contracts in
+Mac-owned services. Do not route Xbox imports through macOS Windows DLLs or
+pretend a Windows PC host is an acceptable fallback.
+
+The existing `cfg(windows)` loader/HLE/D3D12 code is legacy host code, not the
+target architecture. It must not be used as a dependency or fallback by the
+macOS runtime. Replace each legacy host service with its Mac implementation
+and synthetic tests before deleting the old implementation; a blanket delete
+would remove Xbox semantics together with the Windows host code.
+
+
 The target is an Xbox Series X title running as a native Apple-silicon macOS process. "Native" means the host runtime, CPU execution, graphics, audio, input, storage, threading, and presentation use macOS/Apple APIs. It does **not** mean removing the Xbox compatibility layer: the title still expects Xbox system calls, memory rules, file semantics, and D3D12.X command-stream behavior. Those must be implemented or translated on macOS.
 
 Do not mechanically delete every occurrence of "Windows". Some are part of the guest ABI or file formats (PE/COFF, Windows-compatible Xbox imports, DXBC/DXIL), not dependencies on a Windows host. The goal is to remove Windows-host execution and API dependencies from the macOS runtime path while preserving the Xbox-facing contract.
 
-## Current repository reality (audited on `dev`)
+## Current repository reality (audited on `main`)
 
 | Area | Current state | macOS gap |
 |---|---|---|

@@ -19,13 +19,12 @@ function. A translated x86-64 call cannot safely jump directly to an arbitrary
 ARM64 C/Rust function pointer. The bridge must adapt the guest call state to
 the native platform ABI and return the result to the translated guest state.
 
-The current Windows implementation can bind host exports because its runtime
-executes the original x86-64 code using the Windows x64 ABI. That does not
-establish an equivalent path on macOS. The victory-hle host pass-through
-module deliberately resolves no host exports on non-Windows platforms today.
-Its console HLE registry is a separate source of implementations; it also
-needs an explicitly supported guest-call entry convention before being
-invoked by an ARM64 translator.
+The legacy Windows-host implementation can bind host exports because it runs
+original x86-64 code inside a Windows process. That path is not part of the
+macOS architecture and must not be used as a fallback. The Mac runtime must
+resolve Xbox imports to native Mac HLE adapters or other explicitly supported
+guest-callable services. Those adapters need a tested guest-call entry
+convention before an ARM64 translator can invoke them.
 
 ## Required call contract
 
@@ -90,7 +89,7 @@ single-register guest_cpu::lower_leaf test is not evidence of call ABI support.
 
 ## Implemented data-only milestone
 
-`victory-loader::guest_abi::marshal_windows_x64` now models a deliberately
+`victory-loader::guest_abi::marshal_xbox_x64` now models a deliberately
 narrow scalar subset without executing a call:
 
 - the first four argument positions use RCX/RDX/R8/R9 for integer values or

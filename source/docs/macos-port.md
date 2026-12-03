@@ -87,7 +87,7 @@ is implemented yet.
 
 ### Data-only scalar guest-call layout
 
-`victory-loader::guest_abi` now has a tested Windows x64 scalar argument
+`victory-loader::guest_abi` now has a tested Xbox x64 scalar argument
 layout model: positional integer and f64 registers, the 32-byte home area,
 stack arguments after position four, and 16-byte outgoing stack-allocation
 rounding. It also describes scalar return placement (RAX for integer values,

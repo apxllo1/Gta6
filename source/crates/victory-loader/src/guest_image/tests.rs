@@ -371,7 +371,7 @@ fn image_and_stack_can_share_one_guest_address_space() {
     assert_eq!(stack.address_space().region_count(), 4);
     assert_eq!(stack.address_space().read(PREFERRED + 0x1000, 1).unwrap(), &[0xc3]);
 
-    let frame = crate::guest_abi::marshal_windows_x64(&[]).unwrap();
+    let frame = crate::guest_abi::marshal_xbox_x64(&[]).unwrap();
     let layout = stack.push_call(&frame, image.entry_address().unwrap()).unwrap();
     assert_eq!(
         u64::from_le_bytes(stack.read_guest(layout.return_address_slot, 8).unwrap().try_into().unwrap()),

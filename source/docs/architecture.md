@@ -12,10 +12,10 @@
  game executable ─► victory-loader ────► title code (native x86-64)
                     prepare, map, bind      │ imports
                                             ▼
-                                         victory-hle ── host Windows (shared APIs)
-                                            │ D3D12.X
+                                         victory-hle ── Xbox HLE services (implemented on macOS)
+                                            │ D3D12.X semantics
                                             ▼
-                                         victory-gpu ─► host D3D12
+                                         victory-gpu ─► native Metal
                                             │ shaders at pipeline creation
                                             ▼
                                          victory-shader ◄─► cache_dir
@@ -49,12 +49,11 @@ any Xbox Series title.
 
 For every `dll!function` the title imports, in order:
 
-1. our implementation in `victory-hle::modules` (always wins);
-2. the host's own function, if `HostPolicy` allows that DLL;
-3. an export of a DLL the title ships beside its executable, mapped like
-   the executable (only DLLs neither of the above serves);
-4. a generated stub that names the import when called (`--unimplemented
-   trap` breaks into the debugger and aborts; `zero` logs once and returns 0).
+1. a native macOS implementation of the required Xbox service;
+2. a title-owned guest module resolved in the Xbox guest address space;
+3. an explicit unresolved-import report until a correct guest-call adapter
+   exists. The Mac host must never resolve Xbox imports by forwarding them to
+   a Windows PC DLL or by inventing a host function pointer.
 
 `LoadLibrary*` of a console-only DLL we implement (e.g. `xgameruntime.dll`)
 returns a pseudo handle; `GetProcAddress` on it finds our functions.

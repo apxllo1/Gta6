@@ -1,4 +1,4 @@
-//! Data-only model of the scalar Windows x64 guest call layout.
+//! Data-only model of the scalar Xbox x64 guest call layout.
 //!
 //! This does not emit a trampoline, execute a call, capture a live CPU
 //! context, or translate pointers. It is deliberately limited to scalar
@@ -8,7 +8,7 @@
 
 use anyhow::{Context, Result, ensure};
 
-/// One supported scalar argument in the guest Windows x64 ABI subset.
+/// One supported scalar argument in the guest Xbox x64 ABI subset.
 ///
 /// Floating-point values are represented by their raw IEEE-754 bits so this
 /// type does not depend on host floating-point conversions.
@@ -18,10 +18,10 @@ pub enum GuestScalarArg {
     F64Bits(u64),
 }
 
-/// The four positional integer argument registers in the Windows x64 ABI.
+/// The four positional integer argument registers in the Xbox x64 ABI.
 pub const INTEGER_ARGUMENT_REGISTERS: [&str; 4] = ["RCX", "RDX", "R8", "R9"];
 
-/// One outgoing Windows x64 scalar call frame, represented as data.
+/// One outgoing Xbox x64 scalar call frame, represented as data.
 ///
 /// Register arrays are indexed by the argument's original position. A float
 /// in position 1 occupies XMM1; it does not shift a later integer into RDX.
@@ -47,14 +47,14 @@ const HOME_SPACE_BYTES: usize = 32;
 const STACK_SLOT_BYTES: usize = 8;
 const STACK_ALIGNMENT: usize = 16;
 
-/// Marshal scalar arguments according to the positional Windows x64 ABI.
+/// Marshal scalar arguments according to the positional Xbox x64 ABI.
 ///
 /// This models the guest call layout only. It does not make the frame
 /// executable or adapt it to the ARM64 host ABI. Arguments after position 3
 /// occupy eight-byte slots after the 32-byte home area. The allocation size
 /// is rounded up to 16 bytes; the execution backend remains responsible for
 /// arranging the actual guest stack and return address.
-pub fn marshal_windows_x64(args: &[GuestScalarArg]) -> Result<GuestCallFrame> {
+pub fn marshal_xbox_x64(args: &[GuestScalarArg]) -> Result<GuestCallFrame> {
     ensure!(
         args.len() <= MAX_SCALAR_ARGUMENTS,
         "guest call has {} arguments; maximum is {}",
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn uses_positional_registers_without_compacting_mixed_arguments() {
-        let frame = marshal_windows_x64(&[
+        let frame = marshal_xbox_x64(&[
             GuestScalarArg::Integer(0x11),
             GuestScalarArg::F64Bits(0x4009_21fb_5444_2d18),
             GuestScalarArg::Integer(0x33),
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn places_fifth_and_later_arguments_after_home_space() {
-        let frame = marshal_windows_x64(&[
+        let frame = marshal_xbox_x64(&[
             GuestScalarArg::Integer(1),
             GuestScalarArg::Integer(2),
             GuestScalarArg::Integer(3),
@@ -165,7 +165,7 @@ mod tests {
     fn rounds_stack_allocation_to_sixteen_bytes() {
         for (count, expected) in [(4, 32), (5, 48), (6, 48), (7, 64), (8, 64)] {
             let args = vec![GuestScalarArg::Integer(7); count];
-            let frame = marshal_windows_x64(&args).unwrap();
+            let frame = marshal_xbox_x64(&args).unwrap();
             assert_eq!(frame.stack_allocation_bytes, expected);
             assert_eq!(frame.stack_allocation_bytes % 16, 0);
             assert_eq!(frame.stack_bytes.len(), expected);
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn rejects_argument_lists_outside_the_test_contract() {
         let args = vec![GuestScalarArg::Integer(0); MAX_SCALAR_ARGUMENTS + 1];
-        assert!(marshal_windows_x64(&args)
+        assert!(marshal_xbox_x64(&args)
             .unwrap_err()
             .to_string()
             .contains("maximum is 64"));
@@ -190,7 +190,7 @@ pub enum GuestScalarReturn {
     F64Bits(u64),
 }
 
-/// Windows x64 scalar return registers after a guest call.
+/// Xbox x64 scalar return registers after a guest call.
 ///
 /// Integer results use RAX; f64 results use XMM0. This is descriptive state
 /// only and does not perform a host call or convert a host return value.
@@ -318,7 +318,7 @@ mod return_and_stack_tests {
 
     #[test]
     fn describes_aligned_caller_and_callee_stack_addresses() {
-        let frame = marshal_windows_x64(&[
+        let frame = marshal_xbox_x64(&[
             GuestScalarArg::Integer(1),
             GuestScalarArg::Integer(2),
             GuestScalarArg::Integer(3),
@@ -341,14 +341,14 @@ mod return_and_stack_tests {
 
     #[test]
     fn rejects_misaligned_or_overflowing_stack_addresses() {
-        let frame = marshal_windows_x64(&[GuestScalarArg::Integer(1)]).unwrap();
+        let frame = marshal_xbox_x64(&[GuestScalarArg::Integer(1)]).unwrap();
         assert!(GuestStackLayout::for_call(0x1008, &frame)
             .unwrap_err()
             .to_string()
             .contains("16-byte aligned"));
         assert!(GuestStackLayout::for_call(0, &frame).is_err());
 
-        let stack_args = marshal_windows_x64(&[
+        let stack_args = marshal_xbox_x64(&[
             GuestScalarArg::Integer(1),
             GuestScalarArg::Integer(2),
             GuestScalarArg::Integer(3),
@@ -410,10 +410,10 @@ impl Default for GuestRegisterState {
     }
 }
 
-/// Windows x64 nonvolatile registers that a callee must preserve.
+/// Xbox x64 nonvolatile registers that a callee must preserve.
 ///
 /// The GPR order is RBX, RBP, RSI, RDI, RSP, and R12-R15. XMM6-XMM15 are
-/// nonvolatile across Windows x64 calls. Only the low 128 bits are represented
+/// nonvolatile across Xbox x64 calls. Only the low 128 bits are represented
 /// because this model does not include AVX upper-vector state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestNonVolatileSnapshot {
@@ -422,7 +422,7 @@ pub struct GuestNonVolatileSnapshot {
 }
 
 impl GuestRegisterState {
-    /// Capture the Windows x64 callee-preserved register subset.
+    /// Capture the Xbox x64 callee-preserved register subset.
     pub fn snapshot_nonvolatile(&self) -> GuestNonVolatileSnapshot {
         let gpr_indices = [
             GuestGpr::Rbx as usize,
@@ -445,7 +445,7 @@ impl GuestRegisterState {
         GuestNonVolatileSnapshot { gpr, xmm }
     }
 
-    /// Restore only the Windows x64 callee-preserved subset.
+    /// Restore only the Xbox x64 callee-preserved subset.
     ///
     /// Volatile registers, RIP, and RFLAGS are deliberately left untouched;
     /// their call semantics are handled by a future execution dispatcher.
@@ -597,7 +597,7 @@ mod call_transition_tests {
 
     #[test]
     fn models_callee_entry_and_return_without_clobbering_return_values() {
-        let frame = marshal_windows_x64(&[
+        let frame = marshal_xbox_x64(&[
             GuestScalarArg::Integer(1),
             GuestScalarArg::Integer(2),
             GuestScalarArg::Integer(3),
@@ -643,7 +643,7 @@ mod call_transition_tests {
 
     #[test]
     fn rejects_a_caller_stack_pointer_that_does_not_match_the_layout() {
-        let frame = marshal_windows_x64(&[]).unwrap();
+        let frame = marshal_xbox_x64(&[]).unwrap();
         let mut caller = GuestRegisterState::default();
         caller.gpr[GuestGpr::Rsp as usize] = 0x20_008;
         assert!(GuestCallTransition::begin(&caller, &frame, 0x40_000, 0x30_000).is_err());
@@ -762,7 +762,7 @@ impl GuestStack {
     pub fn return_from_call(&mut self) -> Result<u64> {
         ensure!(
             self.rsp % STACK_ALIGNMENT as u64 == 8,
-            "guest RSP is not at a Windows x64 callee-entry position"
+            "guest RSP is not at a Xbox x64 callee-entry position"
         );
         let mut bytes = [0; 8];
         bytes.copy_from_slice(self.space.read(self.rsp, 8)?);
@@ -781,7 +781,7 @@ mod guest_stack_tests {
 
     #[test]
     fn writes_call_frame_and_return_address_into_bounded_guest_stack() {
-        let frame = marshal_windows_x64(&[
+        let frame = marshal_xbox_x64(&[
             GuestScalarArg::Integer(1),
             GuestScalarArg::Integer(2),
             GuestScalarArg::Integer(3),
@@ -815,7 +815,7 @@ mod guest_stack_tests {
 
     #[test]
     fn rejects_stack_underflow_and_out_of_range_memory_access() {
-        let frame = marshal_windows_x64(&[]).unwrap();
+        let frame = marshal_xbox_x64(&[]).unwrap();
         let mut too_small = GuestStack::new(0x1000, 0x20).unwrap();
         assert!(too_small.push_call(&frame, 0x1234).is_err());
 

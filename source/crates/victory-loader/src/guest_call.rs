@@ -3,17 +3,17 @@
 //! PE imports do not contain enough information to infer a callable signature.
 //! Call contracts must therefore be supplied by a trusted title/HLE interface
 //! description. This module validates scalar arguments and prepares the
-//! existing Windows x64 data-only frame model; it never calls guest or host code.
+//! existing Xbox x64 data-only frame model; it never calls guest or host code.
 
 use anyhow::{ensure, Result};
 
-use crate::guest_abi::{marshal_windows_x64, GuestCallFrame, GuestScalarArg};
+use crate::guest_abi::{marshal_xbox_x64, GuestCallFrame, GuestScalarArg};
 use crate::import_inventory::{GuestCallTargetBinding, GuestCallTargetCandidate};
 
 /// Calling convention selected by an explicit interface contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuestCallAbi {
-    WindowsX64,
+    XboxX64,
 }
 
 /// Scalar argument class declared by an interface contract.
@@ -83,7 +83,7 @@ impl GuestCallContract {
         })
     }
 
-    /// Validate scalar kinds and prepare the Windows x64 argument frame.
+    /// Validate scalar kinds and prepare the Xbox x64 argument frame.
     ///
     /// This does not allocate/write a guest stack, enter guest code, or invoke
     /// an HLE implementation.
@@ -106,9 +106,9 @@ impl GuestCallContract {
             );
         }
 
-        // Only the currently modelled Windows x64 ABI is supported.
+        // Only the currently modelled Xbox x64 ABI is supported.
         let frame = match self.abi {
-            GuestCallAbi::WindowsX64 => marshal_windows_x64(arguments)?,
+            GuestCallAbi::XboxX64 => marshal_xbox_x64(arguments)?,
         };
         Ok(PreparedGuestCall {
             binding: self.binding.clone(),
@@ -150,7 +150,7 @@ mod tests {
     fn prepares_only_explicitly_typed_scalar_arguments() {
         let contract = GuestCallContract::new(
             resolved_binding(),
-            GuestCallAbi::WindowsX64,
+            GuestCallAbi::XboxX64,
             GuestCallSignature {
                 arguments: vec![GuestScalarKind::Integer, GuestScalarKind::F64],
                 return_kind: GuestReturnKind::Integer,
@@ -178,7 +178,7 @@ mod tests {
     fn rejects_argument_count_and_kind_mismatches() {
         let contract = GuestCallContract::new(
             resolved_binding(),
-            GuestCallAbi::WindowsX64,
+            GuestCallAbi::XboxX64,
             GuestCallSignature {
                 arguments: vec![GuestScalarKind::Integer],
                 return_kind: GuestReturnKind::Void,
@@ -200,7 +200,7 @@ mod tests {
         };
         assert!(GuestCallContract::new(
             binding(GuestCallTargetCandidate::Unresolved, false),
-            GuestCallAbi::WindowsX64,
+            GuestCallAbi::XboxX64,
             signature.clone(),
         )
         .is_err());
@@ -212,7 +212,7 @@ mod tests {
                 },
                 true,
             ),
-            GuestCallAbi::WindowsX64,
+            GuestCallAbi::XboxX64,
             signature,
         )
         .is_err());
