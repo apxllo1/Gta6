@@ -453,3 +453,101 @@ fn module_registry_does_not_register_an_image_when_mapping_fails() {
     assert_eq!(space.region_count(), 1);
     assert_eq!(space.read(PREFERRED, 1).unwrap(), &[0]);
 }
+
+#[test]
+fn module_registry_export_inventory_drives_import_classification_and_tracks_unload() {
+    use crate::guest_memory::GuestAddressSpace;
+    use crate::module_registry::GuestModuleRegistry;
+    use crate::import_inventory::{GuestImportProvider, GuestHleExport, GuestHleModule};
+    use victory_pe::{ExportInfo, ImportEntry, ImportModule, ImportSymbol};
+
+    let mut provider_image = GuestImage::map(&fixture(), None).unwrap();
+    provider_image.info.exports = vec![ExportInfo {
+        name: Some("CreateDevice".into()),
+        ordinal: 7,
+        rva: Some(0x1080),
+        forward: None,
+    }];
+
+    let mut importing_image = GuestImage::map(&fixture(), None).unwrap();
+    importing_image.info.imports = vec![
+        ImportModule {
+            dll: "PROVIDER.DLL".into(),
+            entries: vec![ImportEntry {
+                symbol: ImportSymbol::Name {
+                    hint: 0,
+                    name: "CreateDevice".into(),
+                },
+                iat_slot_rva: 0x2010,
+            }],
+        },
+        ImportModule {
+            dll: "console-api.dll".into(),
+            entries: vec![ImportEntry {
+                symbol: ImportSymbol::Name {
+                    hint: 12,
+                    name: "GetClock".into(),
+                },
+                iat_slot_rva: 0x2018,
+            }],
+        },
+    ];
+
+    let hle = [GuestHleModule {
+        name: "CONSOLE-API.DLL".into(),
+        exports: vec![GuestHleExport {
+            symbol: ImportSymbol::Name {
+                hint: 0,
+                name: "GetClock".into(),
+            },
+        }],
+    }];
+
+    let mut space = GuestAddressSpace::new();
+    let mut registry = GuestModuleRegistry::new();
+    let provider_id = registry
+        .register_image(&mut space, "provider.dll", &provider_image)
+        .unwrap();
+
+    let snapshot = registry.export_inventory();
+    assert_eq!(snapshot.len(), 1);
+    assert_eq!(snapshot[0].id, provider_id);
+    assert_eq!(snapshot[0].exports, provider_image.info.exports);
+
+    let plan = registry.plan_imports_for_image(
+        crate::module_registry::GuestModuleId::from_raw(900),
+        &importing_image.info,
+        &hle,
+    );
+    assert_eq!(plan.title_export_count(), 1);
+    assert_eq!(plan.hle_export_count(), 1);
+    assert_eq!(plan.unresolved_count(), 0);
+    assert_eq!(
+        plan.bindings[0].provider,
+        GuestImportProvider::TitleExport {
+            module_id: provider_id,
+            export_rva: 0x1080,
+        }
+    );
+    assert_eq!(
+        plan.bindings[1].provider,
+        GuestImportProvider::HleExport {
+            module_name: "CONSOLE-API.DLL".into(),
+        }
+    );
+
+    registry.unload(&mut space, provider_id).unwrap();
+    assert!(registry.export_inventory().is_empty());
+    let after_unload = registry.plan_imports_for_image(
+        crate::module_registry::GuestModuleId::from_raw(900),
+        &importing_image.info,
+        &hle,
+    );
+    assert_eq!(after_unload.title_export_count(), 0);
+    assert_eq!(after_unload.hle_export_count(), 1);
+    assert_eq!(after_unload.unresolved_count(), 1);
+    assert!(matches!(
+        after_unload.bindings[0].provider,
+        GuestImportProvider::Unresolved
+    ));
+}
