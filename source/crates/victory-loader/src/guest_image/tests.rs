@@ -288,7 +288,7 @@ fn coalesces_overlapping_and_adjacent_loader_dirty_ranges() {
 
     image.write_guest(PREFERRED + 0x1010, &[1, 2, 3, 4]).unwrap();
     image.write_guest(PREFERRED + 0x1012, &[5, 6]).unwrap();
-    image.write_guest(PREFERRED + 0x1014, &[7, 8]).unwrap();
+    image.write_guest(PREFERRED + 0x1014, &[7, 8, 9, 10]).unwrap();
     image.write_guest(PREFERRED + 0x1000, &[9]).unwrap();
     image.write_guest(PREFERRED + 0x1020, &[10]).unwrap();
 
