@@ -29,7 +29,20 @@ cargo test --locked -p victory-loader --lib guest_cpu::tests
 cargo run --locked -p victory -- map-guest /path/to/title.exe
 ```
 
-## Portable import-binding primitive
+`map-guest` reports the mapped size, guest base, entry address, and how many
+addresses it adjusted. It maps at the preferred base by default. To check
+rebasing, pass `--base` with a different 64 KiB-aligned address (decimal or
+`0x`-prefixed hex). Rebasing requires a usable relocation directory. The
+command does not execute the file, link imports, initialize TLS, or write
+anything to the game directory. The tests generate their own PE images;
+no title files are needed for CI.
+
+The CPU test lowers a synthetic x86-64 function containing `mov`, `add`,
+`sub`, and `ret`, then checks that the emitted ARM64 code returns 43 on Apple
+silicon. It doesn't load user-provided code into the JIT. It covers one
+register and no guest memory, stack, flags, function calls or interop.
+
+### Portable import-binding primitive
 
 `GuestImage::bind_imports` is now available on non-Windows hosts. It asks the
 existing `ImportResolver` for regular and delay-load imports, writes only
