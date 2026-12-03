@@ -7,3 +7,6 @@
 [submodule "third_party/g6recomp"]
 	path = third_party/g6recomp
 	url = https://github.com/zsy-miao/G6Recomp.git
+[submodule "third_party/i95-launcher"]
+	path = third_party/i95-launcher
+	url = https://github.com/DesignWithTommy/i95-GTA6-PC-Launcher.git
