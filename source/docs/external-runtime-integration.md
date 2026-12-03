@@ -249,3 +249,20 @@ explicit HLE import remains classified. No image bytes or IAT slots are changed.
 Ordinal matching accounts for legal export aliases: multiple named records
 for one ordinal are accepted when they all identify the same non-forwarded
 RVA. Conflicting or forwarded targets remain unresolved.
+
+
+## Checked guest call-target candidates
+
+The registry can now turn a classified import plan into a separate target
+candidate inventory. For a title export, it combines the registered module's
+guest base with the export RVA using checked arithmetic and verifies that the
+result remains inside the currently registered image. HLE candidates retain
+the exact declared module and symbol identity; unresolved imports remain
+unresolved. The result preserves importer, IAT slot, and delay-load metadata.
+
+The address type is explicitly a guest virtual address, not a host pointer.
+This stage does not write IAT entries, validate executable page permissions,
+create callable thunks, invoke HLE services, or perform an ARM64-to-x86-64
+transition. Those checks and operations belong to a later execution backend.
+Synthetic regression tests cover valid guest-VA formation, HLE identity
+preservation, and out-of-range export rejection.
