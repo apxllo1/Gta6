@@ -4,7 +4,7 @@
 //! imports, execute TLS callbacks, invoke entry points, or create executable
 //! host pages.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{ensure, Context, Result};
 use std::collections::BTreeMap;
 
 use crate::guest_image::GuestImage;
@@ -49,12 +49,17 @@ pub struct GuestModuleRegistry {
 }
 
 impl Default for GuestModuleRegistry {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl GuestModuleRegistry {
     pub fn new() -> Self {
-        Self { modules: BTreeMap::new(), next_id: 1 }
+        Self {
+            modules: BTreeMap::new(),
+            next_id: 1,
+        }
     }
 
     /// Map and register an image as one transaction.
@@ -68,17 +73,28 @@ impl GuestModuleRegistry {
         image: &GuestImage,
     ) -> Result<GuestModuleId> {
         let name = name.into();
-        ensure!(!name.trim().is_empty(), "guest module name must not be empty");
+        ensure!(
+            !name.trim().is_empty(),
+            "guest module name must not be empty"
+        );
         let name = name.trim().to_owned();
         ensure!(
-            !self.modules.values().any(|module| module.info.name.eq_ignore_ascii_case(&name)),
+            !self
+                .modules
+                .values()
+                .any(|module| module.info.name.eq_ignore_ascii_case(&name)),
             "guest module '{}' is already registered",
             name
         );
         let id = GuestModuleId(self.next_id);
-        let next_id = self.next_id.checked_add(1).context("guest module ID space exhausted")?;
-        let size = u64::try_from(image.bytes().len()).context("guest image size exceeds address width")?;
+        let next_id = self
+            .next_id
+            .checked_add(1)
+            .context("guest module ID space exhausted")?;
+        let size =
+            u64::try_from(image.bytes().len()).context("guest image size exceeds address width")?;
         let mapping = image.map_into_owned(address_space)?;
+
         let mut dependencies = Vec::new();
         for (modules, delay_load) in [
             (image.info.imports.as_slice(), false),
@@ -97,10 +113,12 @@ impl GuestModuleRegistry {
             }
         }
         dependencies.sort_by(|left, right| {
-            left.name.to_ascii_lowercase()
+            left.name
+                .to_ascii_lowercase()
                 .cmp(&right.name.to_ascii_lowercase())
                 .then(left.delay_load.cmp(&right.delay_load))
         });
+
         let info = GuestModuleInfo {
             id,
             name,
@@ -123,9 +141,16 @@ impl GuestModuleRegistry {
         address_space: &mut GuestAddressSpace,
         id: GuestModuleId,
     ) -> Result<GuestModuleInfo> {
-        let module = self.modules.get(&id).context("guest module is not registered")?;
+        let module = self
+            .modules
+            .get(&id)
+            .context("guest module is not registered")?;
         address_space.unmap_mapping(module.mapping)?;
-        Ok(self.modules.remove(&id).expect("module was checked above").info)
+        Ok(self
+            .modules
+            .remove(&id)
+            .expect("module was checked above")
+            .info)
     }
 
     pub fn get(&self, id: GuestModuleId) -> Option<&GuestModuleInfo> {
@@ -133,20 +158,28 @@ impl GuestModuleRegistry {
     }
 
     pub fn find_by_name(&self, name: &str) -> Option<&GuestModuleInfo> {
-        self.modules.values()
+        self.modules
+            .values()
             .find(|module| module.info.name.eq_ignore_ascii_case(name))
             .map(|module| &module.info)
     }
 
     pub fn find_by_base(&self, base: u64) -> Option<&GuestModuleInfo> {
-        self.modules.values().find(|module| module.info.base == base).map(|module| &module.info)
+        self.modules
+            .values()
+            .find(|module| module.info.base == base)
+            .map(|module| &module.info)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &GuestModuleInfo> {
         self.modules.values().map(|module| &module.info)
     }
 
-    pub fn len(&self) -> usize { self.modules.len() }
+    pub fn len(&self) -> usize {
+        self.modules.len()
+    }
 
-    pub fn is_empty(&self) -> bool { self.modules.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.modules.is_empty()
+    }
 }
