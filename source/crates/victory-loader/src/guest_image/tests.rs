@@ -410,6 +410,16 @@ fn module_registry_tracks_image_identity_and_unloads_only_its_owned_regions() {
     assert!(dependencies[1].delay_load);
     assert_eq!(registry.find_by_name("example.dll").unwrap().id, id);
     assert_eq!(registry.find_by_base(PREFERRED).unwrap().id, id);
+
+    let unresolved_plan = registry.dependency_plan();
+    assert_eq!(unresolved_plan.blocked_by_missing, [id]);
+    assert_eq!(unresolved_plan.unresolved[0].name, "Kernel32.dll");
+
+    let hle_plan = registry.dependency_plan_with_hle_modules(&["KERNEL32.DLL"]);
+    assert!(hle_plan.blocked_by_missing.is_empty());
+    assert!(hle_plan.unresolved.is_empty());
+    assert_eq!(hle_plan.externally_provided[0].importer, id);
+    assert_eq!(hle_plan.externally_provided[0].name, "Kernel32.dll");
     assert!(registry.register_image(&mut space, "EXAMPLE.dll", &image).is_err());
     assert_eq!(registry.len(), 1);
     assert_eq!(space.region_count(), 4);
