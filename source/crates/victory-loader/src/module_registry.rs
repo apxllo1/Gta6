@@ -419,12 +419,17 @@ mod dependency_plan_tests {
             module(1, "game.exe", &[("missing.dll", false), ("late.dll", true)]),
             module(2, "independent.dll", &[]),
             module(3, "plugin.dll", &[("game.exe", false)]),
+            module(4, "addon.dll", &[("plugin.dll", false)]),
         ];
         let plan = plan_module_dependencies(&modules, &[]);
         assert_eq!(plan.load_order, [GuestModuleId(2)]);
         assert_eq!(
             plan.blocked_by_missing,
-            [GuestModuleId(1), GuestModuleId(3)]
+            [
+                GuestModuleId(1),
+                GuestModuleId(3),
+                GuestModuleId(4)
+            ]
         );
         assert_eq!(
             plan.unresolved,
