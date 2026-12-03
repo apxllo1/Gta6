@@ -240,6 +240,20 @@ fn maps_image_sections_into_shared_address_space_with_pe_permissions() {
 }
 
 #[test]
+fn owned_image_mapping_unloads_without_touching_stack_or_neighbor_modules() {
+    let image = GuestImage::map(&fixture(), None).unwrap();
+    let mut space = GuestAddressSpace::new();
+    space.map_zeroed(0x7000_0000, 0x1000, GuestMemoryPermissions::READ_WRITE).unwrap();
+    let image_mapping = image.map_into_owned(&mut space).unwrap();
+
+    assert_eq!(space.region_count(), 4);
+    assert_eq!(space.unmap_mapping(image_mapping).unwrap(), 3);
+    assert_eq!(space.region_count(), 1);
+    assert_eq!(space.read(0x7000_0000, 1).unwrap(), &[0]);
+    assert!(space.read(PREFERRED, 1).is_err());
+}
+
+#[test]
 fn image_mapping_into_address_space_is_atomic_on_conflict_or_wx_section() {
     let image = GuestImage::map(&fixture(), None).unwrap();
     let mut occupied = GuestAddressSpace::new();
