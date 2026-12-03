@@ -73,4 +73,3 @@ takedowns. Review the exact repository revision and file-level notices before
 reusing code. This audit does not make a blanket license claim about every
 entry in the index.
 
-[executed on device: Alexanders-MacBook-Neo.local (4dba8ff6-9820-4fda-8d0b-bda95aec499d)]
