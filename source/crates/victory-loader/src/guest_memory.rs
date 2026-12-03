@@ -315,6 +315,29 @@ mod tests {
     }
 
     #[test]
+    fn newly_created_handles_do_not_collide_across_cloned_address_spaces() {
+        let mut original = GuestAddressSpace::new();
+        let original_first = original.map_owned_regions(vec![
+            (0x1000, vec![1; 4], GuestMemoryPermissions::READ_ONLY),
+        ]).unwrap();
+        let mut cloned = original.clone();
+
+        let cloned_only = cloned.map_owned_regions(vec![
+            (0x3000, vec![3; 4], GuestMemoryPermissions::READ_ONLY),
+        ]).unwrap();
+        let original_only = original.map_owned_regions(vec![
+            (0x5000, vec![5; 4], GuestMemoryPermissions::READ_ONLY),
+        ]).unwrap();
+
+        assert!(original.unmap_mapping(cloned_only).is_err());
+        assert!(cloned.unmap_mapping(original_only).is_err());
+        assert_eq!(original.read(0x5000, 1).unwrap(), &[5]);
+        assert_eq!(cloned.read(0x3000, 1).unwrap(), &[3]);
+        assert_eq!(original.unmap_mapping(original_first).unwrap(), 1);
+        assert_eq!(cloned.unmap_mapping(original_first).unwrap(), 1);
+    }
+
+    #[test]
     fn owned_mapping_is_atomic_when_one_region_conflicts() {
         let mut space = GuestAddressSpace::new();
         space.map_bytes(0x3000, vec![3; 4], GuestMemoryPermissions::READ_ONLY).unwrap();
