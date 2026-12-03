@@ -55,7 +55,10 @@ pub use crash::{
 };
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use crash::save_on_crash;
-pub use module_registry::{\n    GuestDependencyPlan, GuestModuleDependency, GuestModuleId, GuestModuleInfo,\n    GuestModuleRegistry, GuestUnresolvedDependency,\n};
+pub use module_registry::{
+    GuestDependencyPlan, GuestModuleDependency, GuestModuleId, GuestModuleInfo,
+    GuestModuleRegistry, GuestUnresolvedDependency,
+};
 pub use prepare::{PrepareError, PreparedImage, prepare};
 pub use resolve::{ImportResolver, Provenance, Resolution};
 #[cfg(all(windows, feature = "diagnostics"))]
