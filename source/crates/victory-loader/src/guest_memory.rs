@@ -287,6 +287,45 @@ mod tests {
     }
 
     #[test]
+    fn owned_mapping_unmaps_only_its_regions_and_rejects_stale_handles() {
+        let mut space = GuestAddressSpace::new();
+        let owner = space.map_owned_regions(vec![
+            (0x1000, vec![1; 4], GuestMemoryPermissions::READ_ONLY),
+            (0x3000, vec![3; 4], GuestMemoryPermissions::READ_EXECUTE),
+        ]).unwrap();
+        space.map_bytes(0x2000, vec![2; 4], GuestMemoryPermissions::READ_WRITE).unwrap();
+
+        assert_eq!(space.unmap_mapping(owner).unwrap(), 2);
+        assert_eq!(space.region_count(), 1);
+        assert_eq!(space.read(0x2000, 4).unwrap(), &[2; 4]);
+        assert!(space.unmap_mapping(owner).is_err());
+
+        // Reusing the old virtual address must not make the old handle valid again.
+        let replacement = space.map_owned_regions(vec![
+            (0x1000, vec![9; 4], GuestMemoryPermissions::READ_ONLY),
+        ]).unwrap();
+        assert!(space.unmap_mapping(owner).is_err());
+        assert_eq!(space.read(0x1000, 4).unwrap(), &[9; 4]);
+        assert_eq!(space.unmap_mapping(replacement).unwrap(), 1);
+        assert_eq!(space.region_count(), 1);
+    }
+
+    #[test]
+    fn owned_mapping_is_atomic_when_one_region_conflicts() {
+        let mut space = GuestAddressSpace::new();
+        space.map_bytes(0x3000, vec![3; 4], GuestMemoryPermissions::READ_ONLY).unwrap();
+
+        let result = space.map_owned_regions(vec![
+            (0x1000, vec![1; 4], GuestMemoryPermissions::READ_ONLY),
+            (0x3000, vec![8; 4], GuestMemoryPermissions::READ_WRITE),
+        ]);
+        assert!(result.is_err());
+        assert_eq!(space.region_count(), 1);
+        assert_eq!(space.read(0x3000, 4).unwrap(), &[3; 4]);
+        assert!(space.read(0x1000, 1).is_err());
+    }
+
+    #[test]
     fn keeps_regions_sorted_when_mapped_out_of_order() {
         let mut space = GuestAddressSpace::new();
         space.map_bytes(0x3000, vec![3], GuestMemoryPermissions::READ_ONLY).unwrap();
