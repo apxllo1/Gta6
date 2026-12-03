@@ -456,7 +456,7 @@ fn module_registry_does_not_register_an_image_when_mapping_fails() {
 
 #[test]
 fn module_registry_export_inventory_drives_import_classification_and_tracks_unload() {
-    use crate::guest_memory::GuestAddressSpace;
+    use crate::guest_memory::{GuestAddressSpace, GuestMemoryPermissions};
     use crate::module_registry::GuestModuleRegistry;
     use crate::import_inventory::{
         GuestCallTargetCandidate, GuestImportProvider, GuestHleExport, GuestHleModule,
@@ -565,6 +565,21 @@ fn module_registry_export_inventory_drives_import_classification_and_tracks_unlo
     assert_eq!(invalid_targets.unresolved_count(), 1);
     assert!(matches!(
         &invalid_targets.bindings[0].target,
+        GuestCallTargetCandidate::Unresolved
+    ));
+
+    let mut foreign_space = GuestAddressSpace::new();
+    foreign_space
+        .map_zeroed(
+            registry.get(provider_id).unwrap().base + 0x1000,
+            0x80,
+            GuestMemoryPermissions::READ_EXECUTE,
+        )
+        .unwrap();
+    let foreign_mapping_targets = registry.plan_call_targets(&foreign_space, &plan);
+    assert_eq!(foreign_mapping_targets.unresolved_count(), 1);
+    assert!(matches!(
+        &foreign_mapping_targets.bindings[0].target,
         GuestCallTargetCandidate::Unresolved
     ));
 

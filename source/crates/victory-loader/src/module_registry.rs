@@ -277,13 +277,13 @@ impl GuestModuleRegistry {
                         module_id,
                         export_rva,
                     } => self
-                        .get(*module_id)
+                        .modules
+                        .get(module_id)
                         .and_then(|module| {
-                            let image_end = module.base.checked_add(module.size)?;
-                            let address = module.base.checked_add(u64::from(*export_rva))?;
+                            let image_end = module.info.base.checked_add(module.info.size)?;
+                            let address = module.info.base.checked_add(u64::from(*export_rva))?;
                             (address < image_end
-                                && address_space
-                                    .is_executable_in_mapping(module.mapping, address))
+                                && address_space.is_executable_in_mapping(module.mapping, address))
                             .then_some(GuestCallTargetCandidate::TitleExport {
                                 module_id: *module_id,
                                 address: GuestVirtualAddress::from_raw(address),
