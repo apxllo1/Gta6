@@ -79,3 +79,42 @@ No external repository provides the proprietary game files. Use only a
 user-owned, lawfully obtained game installation for any future runtime tests;
 never fetch, commit, or redistribute title executables, assets, shader dumps,
 or extracted proprietary data.
+
+## Source-level findings from the pinned revisions
+
+The first direct comparison confirms that Mandy's Rust loader is not itself a
+native macOS loader. At the pinned Mandy revision, its
+`d3d12/crates/leonida-loader/Cargo.toml` places `windows-sys` under
+`[target.'cfg(windows)'.dependencies]`. Our
+`source/crates/victory-loader/Cargo.toml` has the same platform boundary and
+matching Windows API feature family. This is a useful architectural comparison,
+but it does not provide a Mac implementation of the module loader.
+
+Mandy-MacOS instead has a distinct C++ host entry point in
+`host/src/main.cpp`. That file owns host startup and command-line policy, uses
+AppKit/CoreFoundation and Mach VM APIs, and coordinates the guest image,
+window, shims, tracing, and runtime subsystems. Its guest address-range
+reservation and release are host-OS responsibilities; they should not be
+reproduced by simply exposing the existing Rust `GuestAddressSpace` as if its
+ordinary `Vec<u8>` buffers were real guest mappings.
+
+This comparison changes the implementation sequence:
+
+1. Keep `victory-pe`, image parsing, import inventory, and synthetic mapping
+   portable and platform-independent.
+2. Introduce a macOS-specific host-memory backend behind a narrow interface;
+   keep the existing byte-backed `GuestAddressSpace` as the deterministic test
+   backend. The interface must distinguish guest virtual addresses from host
+   pointers and must make mapping, protection changes, and unmapping explicit.
+3. Add a process/module registry that owns image mappings and their lifetime;
+   stacks and future TLS allocations must use the same address-space owner.
+4. Only after the memory backend exists, add a macOS module loader and a real
+   guest-call transition. Do not route x86-64 guest calls directly to ARM64
+   host function pointers.
+5. Treat Mandy-MacOS's C++ shims as behavioural references, not a drop-in Rust
+   implementation. Port only narrow interfaces after license review and add
+   synthetic contract tests for each one.
+
+The local Mac checkout currently has G6Recomp initialized at its pinned SHA,
+while the Mandy and Mandy-MacOS submodules remain uninitialized. A recursive
+submodule update stalled during the Mandy clone; no submodule pin was changed.
