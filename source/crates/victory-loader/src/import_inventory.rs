@@ -4,7 +4,7 @@
 //! and explicit HLE export declarations. It never writes an IAT, creates a
 //! thunk, loads a module, or guesses that an unknown DLL is an HLE service.
 
-use victory_pe::{ExportInfo, ImageInfo, ImportSymbol};
+use victory_pe::{ExportInfo, ImageInfo, ImportEntry, ImportModule, ImportSymbol};
 
 use crate::GuestModuleId;
 
@@ -343,4 +343,130 @@ mod tests {
             GuestImportProvider::Unresolved
         );
     }
+    fn synthetic_image(imports: Vec<ImportModule>, delay_imports: Vec<ImportModule>) -> ImageInfo {
+        ImageInfo {
+            machine: victory_pe::MACHINE_AMD64,
+            characteristics: 0,
+            timestamp: 0,
+            subsystem: 0,
+            dll_characteristics: 0,
+            image_base: 0,
+            size_of_image: 0,
+            entry_rva: 0,
+            stack_reserve: 0,
+            stack_commit: 0,
+            sections: Vec::new(),
+            imports,
+            delay_imports,
+            exports: Vec::new(),
+            tls: None,
+            has_relocations: false,
+            has_exception_table: false,
+            has_load_config: false,
+            codeview: None,
+        }
+    }
+
+    fn import_module(dll: &str, symbol: ImportSymbol, slot: u32) -> ImportModule {
+        ImportModule {
+            dll: dll.into(),
+            entries: vec![ImportEntry {
+                symbol,
+                iat_slot_rva: slot,
+            }],
+        }
+    }
+
+    #[test]
+    fn inventory_preserves_delay_loads_and_classifies_each_iat_request() {
+        let image = synthetic_image(
+            vec![
+                import_module(
+                    "graphics.dll",
+                    ImportSymbol::Name {
+                        hint: 0,
+                        name: "CreateDevice".into(),
+                    },
+                    0x3000,
+                ),
+                import_module(
+                    "console-api.dll",
+                    ImportSymbol::Name {
+                        hint: 5,
+                        name: "GetClock".into(),
+                    },
+                    0x3008,
+                ),
+                import_module(
+                    "unknown.dll",
+                    ImportSymbol::Ordinal(9),
+                    0x3010,
+                ),
+            ],
+            vec![import_module(
+                "graphics.dll",
+                ImportSymbol::Name {
+                    hint: 0,
+                    name: "CreateDevice".into(),
+                },
+                0x3020,
+            )],
+        );
+        let guest_modules = [guest_module(
+            7,
+            "GRAPHICS.DLL",
+            vec![named_export("CreateDevice", 1, 0x1234)],
+        )];
+        let hle_modules = [GuestHleModule {
+            name: "console-api.dll".into(),
+            exports: vec![GuestHleExport {
+                symbol: ImportSymbol::Name {
+                    hint: 0,
+                    name: "GetClock".into(),
+                },
+            }],
+        }];
+
+        let plan = plan_import_bindings(
+            GuestModuleId::from_raw(99),
+            &image,
+            &guest_modules,
+            &hle_modules,
+        );
+        assert_eq!(plan.bindings.len(), 4);
+        assert_eq!(plan.title_export_count(), 2);
+        assert_eq!(plan.hle_export_count(), 1);
+        assert_eq!(plan.unresolved_count(), 1);
+        assert_eq!(plan.delay_load_count(), 1);
+        assert!(!plan.is_fully_resolved());
+        assert!(plan.bindings[3].delay_load);
+        assert_eq!(plan.bindings[3].iat_slot_rva, 0x3020);
+    }
+
+    #[test]
+    fn registered_guest_module_does_not_fall_through_to_same_named_hle() {
+        let guest_modules = [guest_module(1, "shared.dll", vec![])];
+        let hle_modules = [GuestHleModule {
+            name: "SHARED.DLL".into(),
+            exports: vec![GuestHleExport {
+                symbol: ImportSymbol::Name {
+                    hint: 0,
+                    name: "Fallback".into(),
+                },
+            }],
+        }];
+        assert_eq!(
+            classify_provider(
+                "shared.dll",
+                &ImportSymbol::Name {
+                    hint: 0,
+                    name: "Fallback".into(),
+                },
+                &guest_modules,
+                &hle_modules,
+            ),
+            GuestImportProvider::Unresolved
+        );
+    }
+
 }
